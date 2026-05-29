@@ -1,0 +1,12 @@
+.\objects\calib_storage.o: ..\Source\calib_storage.c
+.\objects\calib_storage.o: ..\Include\calib_storage.h
+.\objects\calib_storage.o: C:\my\software_install\Keil\ARM\ARMCC\Bin\..\include\stdint.h
+.\objects\calib_storage.o: ..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_fmc.h
+.\objects\calib_storage.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h
+.\objects\calib_storage.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h
+.\objects\calib_storage.o: ..\Libraries\CMSIS\Include\core_cm3.h
+.\objects\calib_storage.o: ..\Libraries\CMSIS\Include\cmsis_version.h
+.\objects\calib_storage.o: ..\Libraries\CMSIS\Include\cmsis_compiler.h
+.\objects\calib_storage.o: ..\Libraries\CMSIS\Include\cmsis_armcc.h
+.\objects\calib_storage.o: ..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h
+.\objects\calib_storage.o: C:\my\software_install\Keil\ARM\ARMCC\Bin\..\include\string.h

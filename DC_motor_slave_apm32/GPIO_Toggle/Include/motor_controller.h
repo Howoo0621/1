@@ -1,0 +1,98 @@
+#ifndef MOTOR_CONTROLLER_H
+
+#define MOTOR_CONTROLLER_H
+
+
+
+#include <stdint.h>
+
+#include <stdbool.h>
+
+#include "app_config.h"
+
+
+
+typedef struct
+
+{
+
+    float kp;
+
+    float kd;
+
+    float previous_error;
+
+
+
+    uint8_t sub_mode;
+
+    uint8_t status_code;
+
+    float target_angle;
+
+    float ideal_angle;
+
+    int16_t set_speed;
+
+    int16_t actual_pwm;
+
+
+
+    uint16_t stall_counter;
+
+    uint32_t timeout_counter;
+
+    int min_pwm;
+
+    int timeout_ms;
+
+
+
+    uint16_t startup_counter;
+
+    bool is_startup_phase;
+
+    float last_angle;
+
+    float profile_angle;
+
+    float profile_velocity;
+
+    bool fault_latched;
+
+    uint8_t fault_reason;
+
+
+
+    float start_angle;
+
+    uint16_t expected_time_ms;
+
+    uint16_t elapsed_time_ms;
+
+
+
+    int report_ms;
+
+} motor_ctrl_t;
+
+
+
+void motor_ctrl_init(motor_ctrl_t *ctrl);
+
+float motor_ctrl_get_angle(void);
+
+void motor_ctrl_set_speed(motor_ctrl_t *ctrl, int speed);
+
+bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle);
+
+void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
+
+                           float angle_deg, int16_t speed_or_time);
+
+void motor_ctrl_emergency_stop(motor_ctrl_t *ctrl);
+
+
+
+#endif /* MOTOR_CONTROLLER_H */
+

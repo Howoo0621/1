@@ -1,0 +1,10 @@
+.\objects\system_tick.o: ..\Source\system_tick.c
+.\objects\system_tick.o: ..\Include\system_tick.h
+.\objects\system_tick.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h
+.\objects\system_tick.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h
+.\objects\system_tick.o: ..\Libraries\CMSIS\Include\core_cm3.h
+.\objects\system_tick.o: C:\my\software_install\Keil\ARM\ARMCC\Bin\..\include\stdint.h
+.\objects\system_tick.o: ..\Libraries\CMSIS\Include\cmsis_version.h
+.\objects\system_tick.o: ..\Libraries\CMSIS\Include\cmsis_compiler.h
+.\objects\system_tick.o: ..\Libraries\CMSIS\Include\cmsis_armcc.h
+.\objects\system_tick.o: ..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h

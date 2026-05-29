@@ -1,0 +1,25 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "hal/hal_can_esp32.c"
+        "hal/hal_uart_esp32.c"
+        "hal/hal_led_esp32.c"
+        "hal/hal_storage_esp32.c"
+        "hal/hal_system_esp32.c"
+        "hal/hal_sensor_esp32.c"
+        "hal/hal_ble_esp32.c"
+        "app/config_mgr.c"
+        "app/gateway.c"
+        "app/height_map.c"
+        "app/indicator.c"
+        "app/ble_message.c"
+    INCLUDE_DIRS
+        "config"
+        "hal"
+        "app"
+    REQUIRES
+        esp_adc
+        driver
+        nvs_flash
+        bt
+)

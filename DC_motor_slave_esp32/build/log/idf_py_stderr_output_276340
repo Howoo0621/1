@@ -1,0 +1,1 @@
+Command: cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=C:\Espressif\tools\python\v5.5.3\venv\Scripts\python.exe -DESP_PLATFORM=1 -DMOTOR_ID=2 -DCCACHE_ENABLE=0 C:\my\codeversion\DC_motor\20260515\DC_motor_slave

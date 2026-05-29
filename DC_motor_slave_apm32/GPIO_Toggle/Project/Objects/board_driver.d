@@ -1,0 +1,16 @@
+.\objects\board_driver.o: ..\Source\board_driver.c
+.\objects\board_driver.o: ..\Include\board_driver.h
+.\objects\board_driver.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h
+.\objects\board_driver.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h
+.\objects\board_driver.o: ..\Libraries\CMSIS\Include\core_cm3.h
+.\objects\board_driver.o: C:\my\software_install\Keil\ARM\ARMCC\Bin\..\include\stdint.h
+.\objects\board_driver.o: ..\Libraries\CMSIS\Include\cmsis_version.h
+.\objects\board_driver.o: ..\Libraries\CMSIS\Include\cmsis_compiler.h
+.\objects\board_driver.o: ..\Libraries\CMSIS\Include\cmsis_armcc.h
+.\objects\board_driver.o: ..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h
+.\objects\board_driver.o: ..\Include\board_config.h
+.\objects\board_driver.o: ..\Include\app_config.h
+.\objects\board_driver.o: ..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_gpio.h
+.\objects\board_driver.o: ..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_rcm.h
+.\objects\board_driver.o: ..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_tmr.h
+.\objects\board_driver.o: ..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_can.h

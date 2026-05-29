@@ -1,0 +1,9 @@
+{
+  "idf.openOcdConfigs": [
+    "board/esp32s3-builtin.cfg"
+  ],
+  "idf.currentSetup": "C:\\my\\software_install\\esp\\v5.5.3\\esp-idf",
+  "idf.flashType": "UART",
+  "idf.portWin": "COM3",
+  "idf.customExtraVars": {}
+}

@@ -1,0 +1,10 @@
+.\objects\system_state.o: ..\Source\system_state.c
+.\objects\system_state.o: ..\Include\system_state.h
+.\objects\system_state.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h
+.\objects\system_state.o: ..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h
+.\objects\system_state.o: ..\Libraries\CMSIS\Include\core_cm3.h
+.\objects\system_state.o: C:\my\software_install\Keil\ARM\ARMCC\Bin\..\include\stdint.h
+.\objects\system_state.o: ..\Libraries\CMSIS\Include\cmsis_version.h
+.\objects\system_state.o: ..\Libraries\CMSIS\Include\cmsis_compiler.h
+.\objects\system_state.o: ..\Libraries\CMSIS\Include\cmsis_armcc.h
+.\objects\system_state.o: ..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h

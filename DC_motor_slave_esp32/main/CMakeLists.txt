@@ -1,0 +1,16 @@
+idf_component_register(
+    SRCS
+        "app/app_main.c"
+        "app/motor_controller.c"
+        "app/angle_calibration.c"
+        "app/can_protocol.c"
+        "hal/esp32/hal_pwm_esp32.c"
+        "hal/esp32/hal_encoder_esp32.c"
+        "hal/esp32/hal_can_esp32.c"
+        "hal/esp32/hal_led_esp32.c"
+        "hal/esp32/hal_os_esp32.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        nvs_flash
+)
