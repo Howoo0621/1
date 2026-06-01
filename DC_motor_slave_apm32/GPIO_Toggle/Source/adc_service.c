@@ -13,6 +13,10 @@ void AdcServiceInit(void)
 
     RCM_EnableAPB2PeriphClock(RCM_APB2_PERIPH_GPIOA | RCM_APB2_PERIPH_ADC1);
 
+    /* ADC clock must stay <= 14 MHz. PCLK2 = 72 MHz, so divide by 6 -> 12 MHz.
+     * (The default PCLK2/2 = 36 MHz is out of spec and gives unreliable reads.) */
+    RCM_ConfigADCCLK(RCM_PCLK2_DIV_6);
+
     GPIO_ConfigStructInit(&gpio);
     gpio.pin  = BOARD_IPROPI_GPIO_PIN;
     gpio.mode = GPIO_MODE_ANALOG;
@@ -28,6 +32,19 @@ void AdcServiceInit(void)
     ADC_Config(ADC1, &adcCfg);
     ADC_ConfigRegularChannel(ADC1, BOARD_IPROPI_ADC_CHANNEL, 1U, ADC_SAMPLETIME_55CYCLES5);
     ADC_Enable(ADC1);
+
+    /* Short stabilization delay after powering up the ADC. */
+    {
+        volatile uint32_t stab = 10000U;
+        while (stab-- != 0U)
+        {
+        }
+    }
+
+    ADC_ResetCalibration(ADC1);
+    while (ADC_ReadResetCalibrationStatus(ADC1) != RESET)
+    {
+    }
     ADC_StartCalibration(ADC1);
     while (ADC_ReadCalibrationStartFlag(ADC1) != RESET)
     {
@@ -53,9 +70,13 @@ uint16_t AdcServiceReadIpropiRaw(void)
 uint16_t AdcServiceReadMotorCurrentMilliAmp(void)
 {
     uint16_t raw = AdcServiceReadIpropiRaw();
+    /* V across R8 in mV. */
     uint32_t millivolt = ((uint32_t)raw * BOARD_IPROPI_VREF_MV) / BOARD_IPROPI_ADC_MAX;
-    uint32_t currentUa = (millivolt * 1000U) / BOARD_IPROPI_R_OHM;
-    uint32_t motorUa = currentUa * 1000U / BOARD_IPROPI_GAIN_UA;
+    /* IPROPI mirror current (uA) = V_R8 / R8. */
+    uint32_t ipropiUa = (millivolt * 1000U) / BOARD_IPROPI_R_OHM;
+    /* Motor current (mA): I_motor = I_IPROPI / AIPROPI, AIPROPI = GAIN_UA uA/A.
+     * I_motor[mA] = ipropiUa[uA] * 1000 / GAIN_UA  (full scale 1.5mA IPROPI -> 1500mA). */
+    uint32_t motorMa = (ipropiUa * 1000U) / BOARD_IPROPI_GAIN_UA;
 
-    return (uint16_t)(motorUa / 1000U);
+    return (uint16_t)motorMa;
 }

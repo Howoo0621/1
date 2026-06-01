@@ -132,7 +132,9 @@ void CanServiceInit(void)
 
 {
 
-    CAN_EnableInterrupt(CAN1, CAN_INT_F0MP);
+    /* RX is serviced by polling FIFO0 in CanServicePoll()/CanServiceReceiveCommand().
+     * Do NOT enable CAN_INT_F0MP here: there is no USBD1_LP_CAN1_RX0_IRQHandler and
+     * the NVIC line is left disabled, so enabling it only adds a latent footgun. */
 
 }
 

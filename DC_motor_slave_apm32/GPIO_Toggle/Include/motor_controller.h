@@ -92,6 +92,11 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
 
 void motor_ctrl_emergency_stop(motor_ctrl_t *ctrl);
 
+/* Latch a protection fault (stops the motor, status -> ERROR). Used by the
+ * current-based protection in the main loop. Cleared by a new target or
+ * emergency stop, like the internal stall/timeout faults. */
+void motor_ctrl_force_fault(motor_ctrl_t *ctrl, uint8_t reason);
+
 
 
 #endif /* MOTOR_CONTROLLER_H */

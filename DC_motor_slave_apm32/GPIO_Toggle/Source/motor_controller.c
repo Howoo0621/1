@@ -248,6 +248,11 @@ void motor_ctrl_emergency_stop(motor_ctrl_t *ctrl)
     ctrl->profile_velocity = 0.0f;
 }
 
+void motor_ctrl_force_fault(motor_ctrl_t *ctrl, uint8_t reason)
+{
+    motor_ctrl_enter_fault(ctrl, ctrl->last_angle, reason);
+}
+
 bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
 {
     float error;

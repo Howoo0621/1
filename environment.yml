@@ -1,0 +1,33 @@
+# Conda environment for the host-side tooling of the APM32F103 firmware
+# project. Scope is deliberately narrow: build orchestration (CMake, Ninja)
+# and Python helpers only.
+#
+# The ARM cross-compiler (`arm-none-eabi-gcc`), OpenOCD, and `stm32flash`
+# are NOT on conda-forge for osx-arm64; they are installed via Homebrew by
+# `tools/bootstrap_macos.sh`. This keeps the conda env solveable on every
+# supported platform.
+#
+# Usage:
+#   conda env create -f environment.yml
+#   conda activate apm32-dev
+#   ./tools/bootstrap_macos.sh   # one-time native toolchain install
+#
+# Update later with:
+#   conda env update -f environment.yml --prune
+
+name: apm32-dev
+
+channels:
+  - conda-forge
+  - nodefaults
+
+dependencies:
+  - python=3.12
+  - cmake>=3.22
+  - ninja
+  - pyserial            # UART log capture during bring-up
+  - intelhex            # parse / inspect produced .hex files
+  - pre-commit
+  - pip
+  - pip:
+      - cxxfilt         # demangle map files (Linux-only on conda-forge → use pip)
