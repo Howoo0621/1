@@ -1,0 +1,34 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "APM32F103: SWD debug (OpenOCD + ST-Link)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.elf",
+            "device": "STM32F103CB",
+            "configFiles": [
+                "${workspaceFolder}/openocd/apm32f103cb.cfg"
+            ],
+            "runToEntryPoint": "main",
+            "preLaunchTask": "APM32: Build",
+            "showDevDebugOutput": "none",
+            "gdbPath": "arm-none-eabi-gdb"
+        },
+        {
+            "name": "APM32F103: SWD attach (no flash)",
+            "type": "cortex-debug",
+            "request": "attach",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.elf",
+            "device": "STM32F103CB",
+            "configFiles": [
+                "${workspaceFolder}/openocd/apm32f103cb.cfg"
+            ],
+            "gdbPath": "arm-none-eabi-gdb"
+        }
+    ]
+}

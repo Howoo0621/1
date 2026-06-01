@@ -1,13 +1,12 @@
 #include "system_state.h"
+#include "system_tick.h"
 
 static volatile SystemState_t s_state = SYSTEM_STATE_IDLE;
-static volatile uint32_t s_uptimeMs = 0U;
 static SystemMonitor_t s_monitor;
 
 void SystemStateInit(void)
 {
     s_state = SYSTEM_STATE_IDLE;
-    s_uptimeMs = 0U;
     s_monitor.lastCommandMs = 0U;
     s_monitor.lastReportMs = 0U;
     s_monitor.overCurrentMs = 0U;
@@ -30,12 +29,15 @@ void SystemStateSet(SystemState_t state)
 
 uint32_t SystemStateGetUptimeMs(void)
 {
-    return s_uptimeMs;
+    /* Uptime is sourced from the 1 kHz SysTick counter so it tracks real
+     * wall-clock milliseconds regardless of the control-loop period. */
+    return SystemTickGetMs();
 }
 
 void SystemStateTickMs(void)
 {
-    ++s_uptimeMs;
+    /* Deprecated no-op: uptime is now derived from SysTick (see
+     * SystemStateGetUptimeMs). Kept so existing call sites stay valid. */
 }
 
 void SystemMonitorInit(void)
@@ -45,7 +47,7 @@ void SystemMonitorInit(void)
 
 void SystemMonitorKickCommand(void)
 {
-    s_monitor.lastCommandMs = s_uptimeMs;
+    s_monitor.lastCommandMs = SystemTickGetMs();
 }
 
 void SystemMonitorSetLimits(uint16_t currentLimitMa, uint16_t stallLimitMa, uint16_t timeoutMs, uint16_t reportMs)
@@ -58,18 +60,18 @@ void SystemMonitorSetLimits(uint16_t currentLimitMa, uint16_t stallLimitMa, uint
 
 uint8_t SystemMonitorShouldReport(void)
 {
-    return ((uint32_t)(s_uptimeMs - s_monitor.lastReportMs) >= s_monitor.reportPeriodMs) ? 1U : 0U;
+    return ((uint32_t)(SystemTickGetMs() - s_monitor.lastReportMs) >= s_monitor.reportPeriodMs) ? 1U : 0U;
 }
 
 void SystemMonitorMarkReported(void)
 {
-    s_monitor.lastReportMs = s_uptimeMs;
+    s_monitor.lastReportMs = SystemTickGetMs();
 }
 
 uint8_t SystemMonitorCheckTimeout(void)
 {
     return ((SystemStateGet() == SYSTEM_STATE_RUNNING) &&
-            ((uint32_t)(s_uptimeMs - s_monitor.lastCommandMs) >= s_monitor.controlTimeoutMs)) ? 1U : 0U;
+            ((uint32_t)(SystemTickGetMs() - s_monitor.lastCommandMs) >= s_monitor.controlTimeoutMs)) ? 1U : 0U;
 }
 
 uint8_t SystemMonitorUpdateProtection(uint16_t currentMa)

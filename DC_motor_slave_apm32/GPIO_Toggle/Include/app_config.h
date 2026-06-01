@@ -67,6 +67,22 @@
 #define MOTOR_FAULT_STALL 1U
 #define MOTOR_FAULT_TIMEOUT 2U
 #define MOTOR_FAULT_SENSOR 3U
+#define MOTOR_FAULT_OVERCURRENT 4U
+
+/* Current-based protection thresholds (hardware spec V1.4).
+ * HARDWARE FINDING (2026-06): on this worm motor the running/accelerating
+ * current (peaks <0.8 A) overlaps the stall current (~0.7-0.8 A), so there is
+ * no threshold that trips on a true stall yet stays clear of normal motion:
+ *   - 800 mA stall / 1000 mA overcurrent -> no false trips (motion 15/15), but
+ *     a held-rotor stall draws only ~0.7 A so the current path never arms; the
+ *     angle-frozen stall in motor_controller.c (~2 s) is what actually trips.
+ *   - 500 mA stall -> false-trips during normal moves.
+ * Conclusion: the angle-frozen stall is the primary protection; these current
+ * limits act as a coarse overcurrent backstop only. Kept at the spec values. */
+#define OVERCURRENT_LIMIT_MA 1000U
+#define OVERCURRENT_TRIP_MS 200U
+#define STALL_CURRENT_LIMIT_MA 800U
+#define STALL_CURRENT_TRIP_MS 500U
 
 #define SUB_MODE_SPEED 0U
 #define SUB_MODE_POSITION 1U

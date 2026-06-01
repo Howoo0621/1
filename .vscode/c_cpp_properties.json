@@ -1,0 +1,18 @@
+{
+    "configurations": [
+        {
+            "name": "APM32F103",
+            "compileCommands": "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/compile_commands.json",
+            "compilerPath": "arm-none-eabi-gcc",
+            "cStandard": "gnu11",
+            "cppStandard": "gnu++17",
+            "intelliSenseMode": "linux-gcc-arm",
+            "defines": [
+                "APM32F103xB",
+                "USE_STDPERIPH_DRIVER",
+                "HSE_VALUE=8000000U"
+            ]
+        }
+    ],
+    "version": 4
+}

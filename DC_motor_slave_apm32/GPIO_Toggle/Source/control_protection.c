@@ -46,10 +46,10 @@ void ControlProtectionUpdate(uint16_t currentMa, uint16_t angleDeg)
         s_cmdTimeout = 1U;
     }
 
-    if (currentMa >= 1000U)
+    if (currentMa >= OVERCURRENT_LIMIT_MA)
     {
         s_overCurrentMs += CONTROL_LOOP_MS;
-        if (s_overCurrentMs >= 200U)
+        if (s_overCurrentMs >= OVERCURRENT_TRIP_MS)
         {
             s_overCurrent = 1U;
         }
@@ -60,14 +60,14 @@ void ControlProtectionUpdate(uint16_t currentMa, uint16_t angleDeg)
         s_overCurrent = 0U;
     }
 
-    if (currentMa >= 800U)
+    if (currentMa >= STALL_CURRENT_LIMIT_MA)
     {
         if (s_hasPrevAngle != 0U)
         {
             if (angleDeg == s_prevAngle)
             {
                 s_stallMs += CONTROL_LOOP_MS;
-                if (s_stallMs >= 500U)
+                if (s_stallMs >= STALL_CURRENT_TRIP_MS)
                 {
                     s_stall = 1U;
                 }

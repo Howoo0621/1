@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-test/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
