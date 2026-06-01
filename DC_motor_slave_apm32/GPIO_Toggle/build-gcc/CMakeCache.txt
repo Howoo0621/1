@@ -38,6 +38,9 @@ ARM_RANLIB:FILEPATH=/opt/homebrew/bin/arm-none-eabi-gcc-ranlib
 //Path to a program.
 ARM_SIZE:FILEPATH=/opt/homebrew/bin/arm-none-eabi-size
 
+//Compile the UART1 debug shell for HIL testing
+BUILD_TEST_FIRMWARE:BOOL=OFF
+
 //Path to a program.
 CMAKE_ADDR2LINE:FILEPATH=/opt/homebrew/bin/arm-none-eabi-addr2line
 

@@ -781,7 +781,6 @@ int main(void)
     motor_ctrl_init(&s_motor);
     motor_ctrl_set_speed(&s_motor, 0);
 
-    BoardSetMotorEnable(0U);
     BoardSetMotorPhase(0U);
     GPIO_SetBit(GPIOA, BOARD_DRV_SLEEP_PIN);
     GPIO_SetBit(GPIOB, BOARD_LED_PIN);
@@ -809,6 +808,5 @@ int main(void)
     {
         RunControlLoop();
         SystemTickDelayMs(CONTROL_LOOP_MS);
-        SystemStateTickMs();
     }
 }

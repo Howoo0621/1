@@ -121,18 +121,6 @@ void BoardPwmInit(void)
     s_pwmArr = 1000U - 1U;
 }
 
-void BoardSetMotorEnable(uint8_t enable)
-{
-    if (enable != 0U)
-    {
-        TMR_ConfigCompare4(TMR3, s_pwmArr);
-    }
-    else
-    {
-        TMR_ConfigCompare4(TMR3, 0U);
-    }
-}
-
 void BoardSetMotorPhase(uint8_t phase)
 {
     if (phase != 0U)
@@ -145,7 +133,7 @@ void BoardSetMotorPhase(uint8_t phase)
     }
 }
 
-void BoardSetMotorDuty(uint16_t duty)
+static void BoardSetMotorDuty(uint16_t duty)
 {
     uint32_t compare;
 
@@ -174,15 +162,15 @@ void BoardSetMotorSignedPwm(int16_t pwm)
     }
 
     if (pwm < 0)
-		{
-				BoardSetMotorPhase(1U);
-				duty = -pwm;
-		}
-		else
-		{
-				BoardSetMotorPhase(0U);
-				duty = pwm;
-		}
+    {
+        BoardSetMotorPhase(1U);
+        duty = -pwm;
+    }
+    else
+    {
+        BoardSetMotorPhase(0U);
+        duty = pwm;
+    }
 
     BoardSetMotorDuty(duty);
 }

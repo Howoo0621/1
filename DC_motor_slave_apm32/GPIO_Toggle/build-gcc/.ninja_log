@@ -1,5 +1,5 @@
 # ninja log v7
-1	16	1780313911248767379	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
+4	19	1780321003410835000	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
 19	69	1780313911267362127	CMakeFiles/dc_motor_slave_apm32.elf.dir/Libraries/APM32F10x_StdPeriphDriver/src/apm32f10x_dac.c.obj	2c2d94b7b00d985f
 18	72	1780313911266457786	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/system_tick.c.obj	a4fc48db2a35f640
 17	72	1780313911265045440	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/apm32f10x_int.c.obj	cbffc5ce5ec4231d
@@ -47,7 +47,21 @@
 334	1141	1780313911966211753	dc_motor_slave_apm32.bin	6fe18d2c92d2fbde
 334	1141	1780313911966211753	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.hex	6fe18d2c92d2fbde
 334	1141	1780313911966211753	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.bin	6fe18d2c92d2fbde
-1	18	1780313969354829772	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
-1	19	1780313978420208115	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
-1	18	1780314308641567850	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
-1	18	1780314336574505569	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
+19	70	1780321003456193373	build.ninja	4a151198309f0e49
+19	70	1780321003456193373	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/cmake_install.cmake	4a151198309f0e49
+0	16	1780321003462612069	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/cmake.verify_globs	bfb1d4adc098d0df
+17	79	1780321003479049537	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/board_driver.c.obj	d185bdb3a53f9229
+18	79	1780321003480207493	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/test_shell.c.obj	677c3567ccf8a4f8
+17	81	1780321003479530202	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/control_protection.c.obj	d6d565641d99c40b
+18	90	1780321003480098451	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/system_state.c.obj	7e7c0547eca4380a
+17	93	1780321003479273828	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/calib_storage.c.obj	c020c231aa5c0e37
+18	102	1780321003479982535	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/syscalls.c.obj	a38ed25041d667f8
+17	126	1780321003479412786	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/can_service.c.obj	9a648495b2fb55bd
+17	136	1780321003479761619	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/motor_controller.c.obj	d8eb9de9d5f7d75d
+18	146	1780321003479871619	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/sensor_mt6701.c.obj	b440586b23ed6366
+17	326	1780321003479647494	CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/main.c.obj	bd43407a87484
+326	423	1780321003882321248	dc_motor_slave_apm32.elf	c06897cee6d51d4a
+326	423	1780321003882321248	dc_motor_slave_apm32.hex	c06897cee6d51d4a
+326	423	1780321003882321248	dc_motor_slave_apm32.bin	c06897cee6d51d4a
+326	423	1780321003882321248	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.hex	c06897cee6d51d4a
+326	423	1780321003882321248	/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.bin	c06897cee6d51d4a

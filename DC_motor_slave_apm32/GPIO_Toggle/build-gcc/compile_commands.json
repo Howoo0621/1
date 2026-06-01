@@ -55,6 +55,12 @@
 },
 {
   "directory": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc",
+  "command": "/opt/homebrew/bin/arm-none-eabi-gcc -DAPM32F103xB -DHSE_VALUE=8000000U -DUSE_STDPERIPH_DRIVER -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/APM32F10x_StdPeriphDriver/inc -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/CMSIS/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/Device/Geehy/APM32F10x/Include -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -fno-common -Wall -std=gnu11 -Og -g3 -DNDEBUG -O2 -g -DNDEBUG -o CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/syscalls.c.obj -c /Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/syscalls.c",
+  "file": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/syscalls.c",
+  "output": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/syscalls.c.obj"
+},
+{
+  "directory": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc",
   "command": "/opt/homebrew/bin/arm-none-eabi-gcc -DAPM32F103xB -DHSE_VALUE=8000000U -DUSE_STDPERIPH_DRIVER -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/APM32F10x_StdPeriphDriver/inc -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/CMSIS/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/Device/Geehy/APM32F10x/Include -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -fno-common -Wall -std=gnu11 -Og -g3 -DNDEBUG -O2 -g -DNDEBUG -o CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/system_apm32f10x.c.obj -c /Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/system_apm32f10x.c",
   "file": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/system_apm32f10x.c",
   "output": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/system_apm32f10x.c.obj"
@@ -70,6 +76,12 @@
   "command": "/opt/homebrew/bin/arm-none-eabi-gcc -DAPM32F103xB -DHSE_VALUE=8000000U -DUSE_STDPERIPH_DRIVER -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/APM32F10x_StdPeriphDriver/inc -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/CMSIS/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/Device/Geehy/APM32F10x/Include -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -fno-common -Wall -std=gnu11 -Og -g3 -DNDEBUG -O2 -g -DNDEBUG -o CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/system_tick.c.obj -c /Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/system_tick.c",
   "file": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/system_tick.c",
   "output": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/system_tick.c.obj"
+},
+{
+  "directory": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc",
+  "command": "/opt/homebrew/bin/arm-none-eabi-gcc -DAPM32F103xB -DHSE_VALUE=8000000U -DUSE_STDPERIPH_DRIVER -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/APM32F10x_StdPeriphDriver/inc -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/CMSIS/Include -I/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Libraries/Device/Geehy/APM32F10x/Include -mcpu=cortex-m3 -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -fno-common -Wall -std=gnu11 -Og -g3 -DNDEBUG -O2 -g -DNDEBUG -o CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/test_shell.c.obj -c /Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/test_shell.c",
+  "file": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/Source/test_shell.c",
+  "output": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/dc_motor_slave_apm32.elf.dir/Source/test_shell.c.obj"
 },
 {
   "directory": "/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc",

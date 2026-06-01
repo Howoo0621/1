@@ -118,11 +118,3 @@ uint8_t CalibStorageSave(const calib_storage_map_t *map)
 
     return CalibStorageRecordIsValid((const calib_storage_record_t *)CALIB_STORAGE_ADDRESS);
 }
-
-void CalibStorageClear(void)
-{
-    FMC_Unlock();
-    FMC_ClearStatusFlag((uint32_t)FMC_FLAG_OC | (uint32_t)FMC_FLAG_PE | (uint32_t)FMC_FLAG_WPE);
-    (void)FMC_ErasePage(CALIB_STORAGE_ADDRESS);
-    FMC_Lock();
-}

@@ -13,6 +13,5 @@ typedef struct
 
 uint8_t CalibStorageLoad(calib_storage_map_t *map);
 uint8_t CalibStorageSave(const calib_storage_map_t *map);
-void CalibStorageClear(void);
 
 #endif /* CALIB_STORAGE_H */
