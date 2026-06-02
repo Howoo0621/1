@@ -141,3 +141,9 @@
 
 /** @brief CAN event-frame extended command: node reports that a given direction reached its limit during calibration. */
 #define CAN_EVENT_CMD_CALIBRATION_LIMIT   0xA7
+
+/** @brief CAN id of the gateway/master, also used as the broadcast id to all slave nodes. */
+#define MASTER_CAN_ID           0x000u
+
+/** @brief Base CAN id of the motor nodes; motor N (1..MOTOR_TOTAL_COUNT) uses CAN id CAN_MOTOR_ID_BASE + N. */
+#define CAN_MOTOR_ID_BASE       0x100u

@@ -108,26 +108,11 @@ static bool gateway_can_send_checked(uint32_t id, const uint8_t *data, uint8_t l
 static void gateway_clear_calib_progress(uint8_t motor_id);
 static float gateway_unpack_angle_x100(const uint8_t *bytes);
 static float gateway_unpack_u16_x100(const uint8_t *bytes);
-static void gateway_pack_u16_x100(float angle, uint8_t *out);
 static void gateway_emit_calibration_limit(uint8_t motor_id, const char *direction,
                                            float raw_angle, uint16_t raw_count);
 static void gateway_emit_calibration_started_all(void);
 static void gateway_emit_calibrated(uint8_t motor_id, float reverse_raw, float forward_raw, float raw_span);
 static void handle_estop(void);
-
-static void gateway_pack_u16_x100(float angle, uint8_t *out)
-{
-    float clamped = angle;
-    if (clamped < 0.0f) {
-        clamped = 0.0f;
-    }
-    if (clamped > 360.0f) {
-        clamped = 360.0f;
-    }
-    uint16_t value = (uint16_t)lroundf(clamped * 100.0f);
-    out[0] = (uint8_t)(value & 0xFF);
-    out[1] = (uint8_t)((value >> 8) & 0xFF);
-}
 
 static float gateway_unpack_u16_x100(const uint8_t *bytes)
 {
@@ -176,7 +161,7 @@ static void gateway_request_calibration_broadcast(void)
     data[0] = 0x02;
     data[1] = 0x00;
     data[4] = CAN_CONFIG_CMD_CALIBRATE;
-    if (gateway_can_send_checked(0x000, data, 8, 20, "calibration_broadcast")) {
+    if (gateway_can_send_checked(MASTER_CAN_ID, data, 8, 20, "calibration_broadcast")) {
         s_calibration_started_ms = hal_system_get_tick_ms();
         s_calibration_finished_mask = 0;
         s_calibration_pending = true;
@@ -311,7 +296,7 @@ void gateway_broadcast_config(void)
     data[6] = (uint8_t)cfg->timeout_s;
     data[7] = (uint8_t)cfg->report_s;
 
-    gateway_can_send_checked(0x000, data, 8, 5, "broadcast_or_command");
+    gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "broadcast_or_command");
 }
 
 /**
@@ -392,7 +377,7 @@ void gateway_can_rx_handler(void)
     uint8_t  data[8], len;
 
     while (hal_can_receive(&id, data, &len, 0)) {
-        if (id == 0x000 && len >= 5 && data[0] == 0x02 &&
+        if (id == MASTER_CAN_ID && len >= 5 && data[0] == 0x02 &&
             data[4] == CAN_CONFIG_CMD_CALIBRATE) {
             if (!s_calibration_active && !s_calibration_pending) {
                 gateway_emit_calibration_started_all();
@@ -404,8 +389,8 @@ void gateway_can_rx_handler(void)
             continue;
         }
 
-        if (id >= 0x101 && id <= 0x106) {
-            uint8_t motor_id = (uint8_t)(id - 0x100);
+        if (id >= (CAN_MOTOR_ID_BASE + 1) && id <= (CAN_MOTOR_ID_BASE + MOTOR_TOTAL_COUNT)) {
+            uint8_t motor_id = (uint8_t)(id - CAN_MOTOR_ID_BASE);
             if (len >= 6 && data[0] == CAN_EVENT_CMD_CALIBRATION_LIMIT) {
                 float raw_angle = gateway_unpack_angle_x100(&data[2]);
                 uint16_t raw_count = 0;
@@ -594,7 +579,7 @@ static void start_next_motor(void)
             data[4] = (speed >> 8) & 0xFF;
             data[5] = speed & 0xFF;
 
-            gateway_can_send_checked(0x000, data, 8, 5, "broadcast_or_command");
+            gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "broadcast_or_command");
             motor_status[motor_id - 1] = MOTOR_STATUS_RUNNING;
             
             return;
@@ -773,7 +758,7 @@ static void handle_estop(void)
     data[0] = 0x03;
     bool sent = false;
     for (int retry = 0; retry < 3&& !sent; retry++) {
-        sent = gateway_can_send_checked(0x000, data, 8, 10, "estop_broadcast");
+        sent = gateway_can_send_checked(MASTER_CAN_ID, data, 8, 10, "estop_broadcast");
         if (!sent) {
             hal_delay_ms(5);
         }
@@ -805,7 +790,7 @@ static void handle_query(void)
 
     /** CAN query broadcast frame; currently broadcast to the slave nodes as an empty frame. */
     uint8_t data[8] = {0};
-    gateway_can_send_checked(0x000, data, 8, 5, "broadcast_or_command");
+    gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "broadcast_or_command");
 }
 
 /**

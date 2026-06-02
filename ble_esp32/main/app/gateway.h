@@ -42,15 +42,6 @@ void gateway_can_rx_handler(void);
 void gateway_can_health_check(void);
 
 /**
- * @brief Send the local motor status feedback CAN frame.
- *
- * @param base_mode Base mode field, occupying the low 2 bits of the protocol.
- * @param status_code Status code field, occupying the high 3 bits of the protocol.
- * @return None.
- */
-void gateway_send_feedback(uint8_t base_mode, uint8_t status_code);
-
-/**
  * @brief Broadcast the current system configuration to all slave nodes over CAN.
  *
  * @param None.

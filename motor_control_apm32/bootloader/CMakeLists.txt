@@ -38,6 +38,7 @@ add_executable(${ELF_TARGET}
     ${APP_DIR}/Source/board_driver.c
     ${APP_DIR}/Source/system_apm32f10x.c
     ${APP_DIR}/Source/node_id_storage.c
+    ${APP_DIR}/Source/crc32.c
     ${SPL_SOURCES}
     ${STARTUP_FILE}
 )

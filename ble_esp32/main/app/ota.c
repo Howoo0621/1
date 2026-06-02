@@ -1,4 +1,5 @@
 #include "ota.h"
+#include "app_config.h"
 #include "hal_uart.h"
 #include "hal_can.h"
 #include "hal_system.h"
@@ -29,7 +30,7 @@
 /* CONFIG ext-cmd that reboots a running app into its bootloader. Must match
  * CAN_CONFIG_CMD_REBOOT_BOOTLOADER in the slave's app_config.h. */
 #define CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0u
-#define MASTER_CAN_ID 0x000u
+/* MASTER_CAN_ID comes from app_config.h (the gateway/broadcast CAN id). */
 
 /* ------------------------------------------------------------------ */
 /* XMODEM control characters                                           */

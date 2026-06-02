@@ -1,6 +1,7 @@
 #include "node_id_storage.h"
 #include "ota_layout.h"
 #include "apm32f10x_fmc.h"
+#include "crc32.h"
 #include <string.h>
 
 /* Mirrors calib_storage.c: a magic + version + value + CRC32 record in a
@@ -17,32 +18,6 @@ typedef struct
     uint32_t crc;
 } node_id_record_t;
 
-static uint32_t NodeIdStorageCrc32(const void *data, uint32_t length)
-{
-    const uint8_t *bytes = (const uint8_t *)data;
-    uint32_t crc = 0xFFFFFFFFUL;
-    uint32_t i;
-    uint8_t bit;
-
-    for (i = 0U; i < length; i++)
-    {
-        crc ^= bytes[i];
-        for (bit = 0U; bit < 8U; bit++)
-        {
-            if ((crc & 1UL) != 0UL)
-            {
-                crc = (crc >> 1) ^ 0xEDB88320UL;
-            }
-            else
-            {
-                crc >>= 1;
-            }
-        }
-    }
-
-    return ~crc;
-}
-
 static uint8_t NodeIdStorageRecordIsValid(const node_id_record_t *record)
 {
     uint32_t crc;
@@ -56,7 +31,7 @@ static uint8_t NodeIdStorageRecordIsValid(const node_id_record_t *record)
         return 0U;
     }
 
-    crc = NodeIdStorageCrc32(record, (uint32_t)sizeof(node_id_record_t) - (uint32_t)sizeof(uint32_t));
+    crc = Crc32Compute(record, (uint32_t)sizeof(node_id_record_t) - (uint32_t)sizeof(uint32_t));
     return (crc == record->crc) ? 1U : 0U;
 }
 
@@ -89,7 +64,7 @@ uint8_t NodeIdStorageSave(uint8_t id)
     record.magic = NODE_ID_STORAGE_MAGIC;
     record.version = NODE_ID_STORAGE_VERSION;
     record.id = (uint32_t)id;
-    record.crc = NodeIdStorageCrc32(&record, (uint32_t)sizeof(node_id_record_t) - (uint32_t)sizeof(uint32_t));
+    record.crc = Crc32Compute(&record, (uint32_t)sizeof(node_id_record_t) - (uint32_t)sizeof(uint32_t));
 
     FMC_Unlock();
     FMC_ClearStatusFlag((uint32_t)FMC_FLAG_OC | (uint32_t)FMC_FLAG_PE | (uint32_t)FMC_FLAG_WPE);
