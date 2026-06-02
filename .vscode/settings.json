@@ -1,12 +1,12 @@
 {
-    "cmake.sourceDirectory": "${workspaceFolder}/motor_control_apm32/GPIO_Toggle",
-    "cmake.buildDirectory": "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc",
+    "cmake.sourceDirectory": "${workspaceFolder}/motor_control_apm32/app",
+    "cmake.buildDirectory": "${workspaceFolder}/motor_control_apm32/app/build-gcc",
     "cmake.generator": "Ninja",
     "cmake.configureArgs": [
         "-DCMAKE_TOOLCHAIN_FILE=${workspaceFolder}/motor_control_apm32/cmake/arm-none-eabi.cmake"
     ],
     "cmake.configureOnOpen": false,
-    "C_Cpp.default.compileCommands": "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc/compile_commands.json",
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/motor_control_apm32/app/build-gcc/compile_commands.json",
     "C_Cpp.default.intelliSenseMode": "linux-gcc-arm",
     "files.associations": {
         "*.h": "c",

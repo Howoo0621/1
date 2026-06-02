@@ -21,15 +21,15 @@ The HIL harness exercises three integration paths on real hardware:
 
 ```bash
 conda activate apm32-dev
-cmake -S motor_control_apm32/GPIO_Toggle \
-      -B motor_control_apm32/GPIO_Toggle/build-test \
+cmake -S motor_control_apm32/app \
+      -B motor_control_apm32/app/build-test \
       -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
       -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DBUILD_TEST_FIRMWARE=ON \
       -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-cmake --build motor_control_apm32/GPIO_Toggle/build-test --parallel
-cmake --build motor_control_apm32/GPIO_Toggle/build-test --target flash
+cmake --build motor_control_apm32/app/build-test --parallel
+cmake --build motor_control_apm32/app/build-test --target flash
 ```
 
 Keep production builds in `build-gcc/` and test builds in `build-test/`

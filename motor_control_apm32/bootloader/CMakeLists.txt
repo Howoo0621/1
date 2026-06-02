@@ -17,9 +17,9 @@ endif()
 
 project(dc_motor_bootloader C ASM)
 
-set(GPIO_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/../GPIO_Toggle")
+set(APP_DIR   "${CMAKE_CURRENT_SOURCE_DIR}/../app")
 set(COMMON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../common")
-set(GCC_DIR    "${GPIO_DIR}/Libraries/Device/Geehy/APM32F10x/Source/gcc")
+set(GCC_DIR    "${APP_DIR}/Libraries/Device/Geehy/APM32F10x/Source/gcc")
 
 set(DEVICE_DEFINE "APM32F103xB")
 set(LINKER_SCRIPT "${GCC_DIR}/apm32f103xb_boot.ld")
@@ -28,26 +28,26 @@ set(HSE_VALUE     "8000000U")
 
 # Only the SPL drivers the bootloader actually pulls in survive --gc-sections.
 file(GLOB SPL_SOURCES CONFIGURE_DEPENDS
-     "${GPIO_DIR}/Libraries/APM32F10x_StdPeriphDriver/src/*.c")
+     "${APP_DIR}/Libraries/APM32F10x_StdPeriphDriver/src/*.c")
 
 set(ELF_TARGET ${PROJECT_NAME}.elf)
 
 add_executable(${ELF_TARGET}
     ${CMAKE_CURRENT_SOURCE_DIR}/bl_main.c
     ${COMMON_DIR}/ota_protocol.c
-    ${GPIO_DIR}/Source/board_driver.c
-    ${GPIO_DIR}/Source/system_apm32f10x.c
-    ${GPIO_DIR}/Source/node_id_storage.c
+    ${APP_DIR}/Source/board_driver.c
+    ${APP_DIR}/Source/system_apm32f10x.c
+    ${APP_DIR}/Source/node_id_storage.c
     ${SPL_SOURCES}
     ${STARTUP_FILE}
 )
 
 target_include_directories(${ELF_TARGET} PRIVATE
-    ${GPIO_DIR}/Include
+    ${APP_DIR}/Include
     ${COMMON_DIR}
-    ${GPIO_DIR}/Libraries/APM32F10x_StdPeriphDriver/inc
-    ${GPIO_DIR}/Libraries/CMSIS/Include
-    ${GPIO_DIR}/Libraries/Device/Geehy/APM32F10x/Include
+    ${APP_DIR}/Libraries/APM32F10x_StdPeriphDriver/inc
+    ${APP_DIR}/Libraries/CMSIS/Include
+    ${APP_DIR}/Libraries/Device/Geehy/APM32F10x/Include
 )
 
 target_compile_definitions(${ELF_TARGET} PRIVATE

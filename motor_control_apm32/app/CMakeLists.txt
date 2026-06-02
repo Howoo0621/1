@@ -1,12 +1,12 @@
 # Top-level CMake build for the APM32F103CB slave firmware.
 #
 # Configure (from repo root, after `conda activate apm32-dev`):
-#   cmake -S motor_control_apm32/GPIO_Toggle \
-#         -B motor_control_apm32/GPIO_Toggle/build-gcc \
+#   cmake -S motor_control_apm32/app \
+#         -B motor_control_apm32/app/build-gcc \
 #         -G Ninja \
 #         -DCMAKE_TOOLCHAIN_FILE=$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake \
 #         -DCMAKE_BUILD_TYPE=RelWithDebInfo
-#   cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
+#   cmake --build motor_control_apm32/app/build-gcc
 #
 # Flash / debug helpers (require OpenOCD on PATH):
 #   cmake --build .../build-gcc --target flash

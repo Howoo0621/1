@@ -1,7 +1,7 @@
 # APM32F103 Development Environment (macOS)
 
 This guide bootstraps a GCC + OpenOCD + CMake toolchain for the
-`motor_control_apm32/GPIO_Toggle` firmware on macOS (Apple Silicon or
+`motor_control_apm32/app` firmware on macOS (Apple Silicon or
 Intel). The target MCU is **APM32F103CB** (Cortex‑M3, 128 KB flash,
 20 KB RAM), debugged over SWD with an **ST‑Link V2/V3**.
 
@@ -18,7 +18,7 @@ motor_control_apm32/cmake/arm-none-eabi.cmake             # cross-compile toolch
 motor_control_apm32/openocd/apm32f103cb.cfg               # SWD + stm32f1x flash driver config
 environment.yml                        # conda env: gcc-arm-embedded + openocd + cmake
 .vscode/                              # build/debug tasks (cortex-debug)
-motor_control_apm32/GPIO_Toggle/
+motor_control_apm32/app/
     CMakeLists.txt                    # firmware build + flash/erase/gdb targets
 ```
 
@@ -55,14 +55,14 @@ openocd --version             # expect 0.12.0 or newer
 From the repository root, with the env active:
 
 ```bash
-cmake -S motor_control_apm32/GPIO_Toggle \
-      -B motor_control_apm32/GPIO_Toggle/build-gcc \
+cmake -S motor_control_apm32/app \
+      -B motor_control_apm32/app/build-gcc \
       -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
       -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc --parallel
+cmake --build motor_control_apm32/app/build-gcc --parallel
 ```
 
 Build artefacts land in `build-gcc/`:
@@ -124,7 +124,7 @@ GND    ──────┬─────► GND  ◄────────�
 
 # Headless interactive GDB (two terminals):
 ./motor_control_apm32/tools/start_openocd.command                   # terminal A: server on :3333
-arm-none-eabi-gdb motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.elf \
+arm-none-eabi-gdb motor_control_apm32/app/build-gcc/motor_control_apm32.elf \
     -ex 'target extended-remote :3333' \
     -ex 'monitor reset halt'                    # terminal B
 ```
@@ -132,9 +132,9 @@ arm-none-eabi-gdb motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.
 Auxiliary CMake targets (`erase`, `reset`, `gdb`) are still available:
 
 ```bash
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc --target erase
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc --target reset
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc --target gdb
+cmake --build motor_control_apm32/app/build-gcc --target erase
+cmake --build motor_control_apm32/app/build-gcc --target reset
+cmake --build motor_control_apm32/app/build-gcc --target gdb
 ```
 
 To switch probes, export `OPENOCD_INTERFACE` before invoking OpenOCD:

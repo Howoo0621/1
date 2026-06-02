@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Attach a serial monitor to the APM32 USART1 debug port.
 #
-# Firmware setup (motor_control_apm32/GPIO_Toggle):
+# Firmware setup (motor_control_apm32/app):
 #     USART1, default remap → PA9 = TX, PA10 = RX
 #     115200 baud, 8 data bits, no parity, 1 stop bit, no flow control
 #

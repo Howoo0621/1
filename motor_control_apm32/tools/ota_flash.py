@@ -11,7 +11,7 @@ raw .bin.
 
 Usage:
     motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 \
-        motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+        motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 
 Flashing the whole bus is a loop over --node; see the operator runbook
 motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md.

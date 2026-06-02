@@ -37,8 +37,8 @@ slaves stay powered for the whole session** — do not unplug a board mid-update
 
 ```bash
 # WITH_BOOTLOADER=ON is the default for this build dir.
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
-# Result: motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+cmake --build motor_control_apm32/app/build-gcc
+# Result: motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 ```
 
 > **Do not** send the bootloader image or a standalone (`WITH_BOOTLOADER=OFF`,
@@ -87,7 +87,7 @@ conda activate apm32-dev
 motor_control_apm32/tools/ota_flash.py \
     --port /dev/cu.usbserial-XXXX \
     --node 1 \
-    motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+    motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 ```
 
 What you should see:
@@ -127,7 +127,7 @@ update **synchronously**, so flash them one after another — never concurrently
 conda activate apm32-dev
 
 PORT=/dev/cu.usbserial-XXXX
-IMAGE=motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+IMAGE=motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 NODES="1 2 3 4 5 6"          # adjust to the ids actually on your bus
 
 for n in $NODES; do
@@ -164,7 +164,7 @@ A board with no bootloader must be initialized once with an SWD probe. This
 flashes the bootloader **and** the application together:
 
 ```bash
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
+cmake --build motor_control_apm32/app/build-gcc
 ./motor_control_apm32/tools/flash_bootloader_and_app.command
 ```
 
@@ -216,16 +216,16 @@ Everything else means re-flash that node.
 ./motor_control_apm32/tools/flash_bootloader_and_app.command
 
 # 1. build the OTA-able app image
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
+cmake --build motor_control_apm32/app/build-gcc
 
 # 2. flash one node over CAN via the master
 motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX \
-    --node 1 motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+    --node 1 motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 
 # 3. flash the whole bus (confirm one "ota":"done" per node afterwards)
 for n in 1 2 3 4 5 6; do
   motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX \
-      --node "$n" motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+      --node "$n" motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 done
 ```
 

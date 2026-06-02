@@ -18,7 +18,7 @@ cd "$APM32_DIR"
 BL_DIR="bootloader"
 BL_BUILD="$BL_DIR/build-gcc"
 BL_ELF="$BL_BUILD/dc_motor_bootloader.elf"
-APP_ELF="${APP_ELF:-GPIO_Toggle/build-gcc/motor_control_apm32.elf}"
+APP_ELF="${APP_ELF:-app/build-gcc/motor_control_apm32.elf}"
 CFG="$APM32_DIR/openocd/apm32f103cb.cfg"
 
 bold() { printf "\033[1m%s\033[0m\n" "$*"; }

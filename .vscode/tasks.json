@@ -6,8 +6,8 @@
             "type": "shell",
             "command": "cmake",
             "args": [
-                "-S", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle",
-                "-B", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc",
+                "-S", "${workspaceFolder}/motor_control_apm32/app",
+                "-B", "${workspaceFolder}/motor_control_apm32/app/build-gcc",
                 "-G", "Ninja",
                 "-DCMAKE_TOOLCHAIN_FILE=${workspaceFolder}/motor_control_apm32/cmake/arm-none-eabi.cmake",
                 "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
@@ -21,7 +21,7 @@
             "type": "shell",
             "command": "cmake",
             "args": [
-                "--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc",
+                "--build", "${workspaceFolder}/motor_control_apm32/app/build-gcc",
                 "--parallel"
             ],
             "problemMatcher": ["$gcc"],
@@ -32,7 +32,7 @@
             "label": "APM32: Flash (OpenOCD)",
             "type": "shell",
             "command": "cmake",
-            "args": ["--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc", "--target", "flash"],
+            "args": ["--build", "${workspaceFolder}/motor_control_apm32/app/build-gcc", "--target", "flash"],
             "problemMatcher": [],
             "dependsOn": "APM32: Build"
         },
@@ -74,14 +74,14 @@
             "label": "APM32: Mass-erase",
             "type": "shell",
             "command": "cmake",
-            "args": ["--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc", "--target", "erase"],
+            "args": ["--build", "${workspaceFolder}/motor_control_apm32/app/build-gcc", "--target", "erase"],
             "problemMatcher": []
         },
         {
             "label": "APM32: Clean",
             "type": "shell",
             "command": "cmake",
-            "args": ["--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc", "--target", "clean"],
+            "args": ["--build", "${workspaceFolder}/motor_control_apm32/app/build-gcc", "--target", "clean"],
             "problemMatcher": []
         }
     ]

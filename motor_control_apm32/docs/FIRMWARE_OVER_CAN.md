@@ -33,7 +33,7 @@ Single source of truth: `motor_control_apm32/common/ota_layout.h`.
 |-------|------|------|
 | Protocol state machine | `motor_control_apm32/common/ota_protocol.{c,h}` | pure-C, HAL-independent receive logic + CRC32; shared by the bootloader and the host tests |
 | Bootloader | `motor_control_apm32/bootloader/` | wires the protocol to FMC flash + CAN; decides app-vs-update at boot |
-| Application hooks | `motor_control_apm32/GPIO_Toggle` (`WITH_BOOTLOADER`) | linked at `0x08004000`, sets `VTOR`, handles the reboot-to-bootloader CAN command |
+| Application hooks | `motor_control_apm32/app` (`WITH_BOOTLOADER`) | linked at `0x08004000`, sets `VTOR`, handles the reboot-to-bootloader CAN command |
 | Master bridge | `ble_esp32/main/app/ota.c` | XMODEM-1K over UART → CAN OTA frames |
 | Host tool | `motor_control_apm32/tools/ota_flash.py` | sends the header + XMODEM-1K image to the master |
 | Combined SWD flash | `motor_control_apm32/tools/flash_bootloader_and_app.command` | first-time install of bootloader + app |
@@ -85,7 +85,7 @@ other powered nodes ignore the session and avoid ACK collisions.
 ```bash
 # Build the app (WITH_BOOTLOADER=ON is the default) and the bootloader, then
 # flash both at once:
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
+cmake --build motor_control_apm32/app/build-gcc
 ./motor_control_apm32/tools/flash_bootloader_and_app.command
 ```
 
@@ -94,7 +94,7 @@ cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
 ```bash
 # image must be the application .bin built with WITH_BOOTLOADER=ON (0x08004000)
 motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 \
-    motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.bin
+    motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 ```
 
 Or drive the master directly: send the host line `OTA,<node>,<size>,<crc32hex>`

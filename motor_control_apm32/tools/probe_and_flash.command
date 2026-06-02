@@ -15,7 +15,7 @@ set -euo pipefail
 APM32_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APM32_DIR"
 
-BUILD_DIR="GPIO_Toggle/build-gcc"
+BUILD_DIR="app/build-gcc"
 ELF="$BUILD_DIR/motor_control_apm32.elf"
 HEX="$BUILD_DIR/motor_control_apm32.hex"
 BIN="$BUILD_DIR/motor_control_apm32.bin"
@@ -63,7 +63,7 @@ green "  cmake:             $(cmake --version | head -1)"
 # ---- 2. Configure + build --------------------------------------------------
 bold "[2/5] Building firmware"
 if [ ! -f "$BUILD_DIR/build.ninja" ] && [ ! -f "$BUILD_DIR/Makefile" ]; then
-    cmake -S GPIO_Toggle \
+    cmake -S app \
           -B "$BUILD_DIR" \
           -G Ninja \
           -DCMAKE_TOOLCHAIN_FILE="$APM32_DIR/cmake/arm-none-eabi.cmake" \

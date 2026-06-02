@@ -11,7 +11,7 @@ the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 
 | Path | What it is |
 |------|------------|
-| `motor_control_apm32/GPIO_Toggle/` | **APM32F103CB slave firmware** — the active port (`Source/`, `Include/`, vendor `Libraries/`, Keil project, `CMakeLists.txt`). |
+| `motor_control_apm32/app/` | **APM32F103CB slave firmware** — the active port (`Source/`, `Include/`, vendor `Libraries/`, Keil project, `CMakeLists.txt`). |
 | `motor_control_apm32/bootloader/` | 16 KB CAN bootloader for firmware-over-CAN updates. |
 | `motor_control_apm32/common/` | Shared, HAL-independent OTA protocol (bootloader + host tests). |
 | `motor_control_apm32/cmake/`, `motor_control_apm32/openocd/`, `motor_control_apm32/tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
@@ -77,13 +77,13 @@ Two toolchains are supported; full setup in [`motor_control_apm32/docs/DEV_ENV.m
 conda env create -f environment.yml && conda activate apm32-dev
 ./motor_control_apm32/tools/bootstrap_macos.sh          # one-time: arm-none-eabi-gcc, openocd, stm32flash
 
-cmake -S motor_control_apm32/GPIO_Toggle -B motor_control_apm32/GPIO_Toggle/build-gcc \
+cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-gcc \
       -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
       -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build motor_control_apm32/GPIO_Toggle/build-gcc
+cmake --build motor_control_apm32/app/build-gcc
 ```
 
-**Keil µVision:** open `motor_control_apm32/GPIO_Toggle/Project/DC_Motor_APM32.uvprojx`.
+**Keil µVision:** open `motor_control_apm32/app/Project/DC_Motor_APM32.uvprojx`.
 
 ## Flash
 
@@ -118,10 +118,10 @@ For a **standalone** image (no bootloader, links at `0x08000000`), build with
 Build the test firmware (adds the UART command shell), flash, then run pytest.
 Full guide in [`motor_control_apm32/docs/TESTING.md`](motor_control_apm32/docs/TESTING.md).
 ```bash
-cmake -S motor_control_apm32/GPIO_Toggle -B motor_control_apm32/GPIO_Toggle/build-test \
+cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-test \
       -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
       -DBUILD_TEST_FIRMWARE=ON
-cmake --build motor_control_apm32/GPIO_Toggle/build-test
+cmake --build motor_control_apm32/app/build-test
 
 cd motor_control_apm32/tests/hil
 APM32_PORT=/dev/cu.wchusbserial* pytest -m "smoke or can or motion"   # motion moves the motor

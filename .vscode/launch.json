@@ -7,7 +7,7 @@
             "request": "launch",
             "servertype": "openocd",
             "cwd": "${workspaceFolder}",
-            "executable": "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.elf",
+            "executable": "${workspaceFolder}/motor_control_apm32/app/build-gcc/motor_control_apm32.elf",
             "device": "STM32F103CB",
             "configFiles": [
                 "${workspaceFolder}/motor_control_apm32/openocd/apm32f103cb.cfg"
@@ -23,7 +23,7 @@
             "request": "attach",
             "servertype": "openocd",
             "cwd": "${workspaceFolder}",
-            "executable": "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc/motor_control_apm32.elf",
+            "executable": "${workspaceFolder}/motor_control_apm32/app/build-gcc/motor_control_apm32.elf",
             "device": "STM32F103CB",
             "configFiles": [
                 "${workspaceFolder}/motor_control_apm32/openocd/apm32f103cb.cfg"
