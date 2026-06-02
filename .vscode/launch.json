@@ -7,10 +7,10 @@
             "request": "launch",
             "servertype": "openocd",
             "cwd": "${workspaceFolder}",
-            "executable": "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.elf",
+            "executable": "${workspaceFolder}/motor_control_apm32/app/build-gcc/motor_control_apm32.elf",
             "device": "STM32F103CB",
             "configFiles": [
-                "${workspaceFolder}/openocd/apm32f103cb.cfg"
+                "${workspaceFolder}/motor_control_apm32/openocd/apm32f103cb.cfg"
             ],
             "runToEntryPoint": "main",
             "preLaunchTask": "APM32: Build",
@@ -23,10 +23,10 @@
             "request": "attach",
             "servertype": "openocd",
             "cwd": "${workspaceFolder}",
-            "executable": "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/dc_motor_slave_apm32.elf",
+            "executable": "${workspaceFolder}/motor_control_apm32/app/build-gcc/motor_control_apm32.elf",
             "device": "STM32F103CB",
             "configFiles": [
-                "${workspaceFolder}/openocd/apm32f103cb.cfg"
+                "${workspaceFolder}/motor_control_apm32/openocd/apm32f103cb.cfg"
             ],
             "gdbPath": "arm-none-eabi-gdb"
         }
