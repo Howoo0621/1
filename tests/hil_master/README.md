@@ -1,12 +1,12 @@
 # ESP32-C3 Master HIL Tests
 
-Hardware-in-the-loop tests for the `ble_master_esp32` (ESP32-C3-MINI-1) BLE/CAN
+Hardware-in-the-loop tests for the `ble_esp32` (ESP32-C3-MINI-1) BLE/CAN
 gateway. They observe the master's UART0 console (log + JSON status, 115200 8N1)
 and inject a read-only query command.
 
 ## Prerequisites
 
-- The master firmware built and flashed (see `ble_master_esp32/README.md`).
+- The master firmware built and flashed (see `ble_esp32/README.md`).
 - The board's **UART0** (IO21 TX / IO20 RX, GND) connected to a USB-UART bridge,
   **or** the board's native USB if the console is routed there.
 

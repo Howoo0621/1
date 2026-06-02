@@ -19,10 +19,14 @@ CMakeCache.txt
 cmake_install.cmake
 compile_commands.json
 
-# ---- ESP-IDF (ble_master_esp32) ----
+# ---- ESP-IDF (ble_esp32) ----
 # build/ is covered above; these are generated alongside it.
 sdkconfig.old
 dependencies.lock.bak
+
+# ---- Host unit-test binaries ----
+motor_control_apm32/tests/host_ota/test_ota
+*.dSYM/
 
 # ---- Editor / misc ----
 *.swp

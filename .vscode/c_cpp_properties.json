@@ -2,7 +2,7 @@
     "configurations": [
         {
             "name": "APM32F103",
-            "compileCommands": "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/compile_commands.json",
+            "compileCommands": "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc/compile_commands.json",
             "compilerPath": "arm-none-eabi-gcc",
             "cStandard": "gnu11",
             "cppStandard": "gnu++17",

@@ -6,10 +6,10 @@
             "type": "shell",
             "command": "cmake",
             "args": [
-                "-S", "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle",
-                "-B", "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc",
+                "-S", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle",
+                "-B", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc",
                 "-G", "Ninja",
-                "-DCMAKE_TOOLCHAIN_FILE=${workspaceFolder}/cmake/arm-none-eabi.cmake",
+                "-DCMAKE_TOOLCHAIN_FILE=${workspaceFolder}/motor_control_apm32/cmake/arm-none-eabi.cmake",
                 "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
                 "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
             ],
@@ -21,7 +21,7 @@
             "type": "shell",
             "command": "cmake",
             "args": [
-                "--build", "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc",
+                "--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc",
                 "--parallel"
             ],
             "problemMatcher": ["$gcc"],
@@ -32,14 +32,14 @@
             "label": "APM32: Flash (OpenOCD)",
             "type": "shell",
             "command": "cmake",
-            "args": ["--build", "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc", "--target", "flash"],
+            "args": ["--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc", "--target", "flash"],
             "problemMatcher": [],
             "dependsOn": "APM32: Build"
         },
         {
             "label": "APM32: Monitor UART1",
             "type": "shell",
-            "command": "${workspaceFolder}/tools/monitor_uart.command",
+            "command": "${workspaceFolder}/motor_control_apm32/tools/monitor_uart.command",
             "problemMatcher": [],
             "isBackground": false,
             "presentation": {
@@ -58,7 +58,7 @@
         {
             "label": "APM32: OpenOCD GDB server",
             "type": "shell",
-            "command": "${workspaceFolder}/tools/start_openocd.command",
+            "command": "${workspaceFolder}/motor_control_apm32/tools/start_openocd.command",
             "isBackground": true,
             "problemMatcher": {
                 "pattern": [{ "regexp": "^.*$", "file": 1, "location": 2, "message": 3 }],
@@ -74,14 +74,14 @@
             "label": "APM32: Mass-erase",
             "type": "shell",
             "command": "cmake",
-            "args": ["--build", "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc", "--target", "erase"],
+            "args": ["--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc", "--target", "erase"],
             "problemMatcher": []
         },
         {
             "label": "APM32: Clean",
             "type": "shell",
             "command": "cmake",
-            "args": ["--build", "${workspaceFolder}/DC_motor_slave_apm32/GPIO_Toggle/build-gcc", "--target", "clean"],
+            "args": ["--build", "${workspaceFolder}/motor_control_apm32/GPIO_Toggle/build-gcc", "--target", "clean"],
             "problemMatcher": []
         }
     ]

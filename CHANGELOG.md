@@ -1,11 +1,31 @@
 # Changelog
 
 All notable changes to the APM32F103CB motor-slave firmware
-(`DC_motor_slave_apm32/`) are documented here.
+(`motor_control_apm32/`) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- **Firmware-over-CAN updates (CAN bootloader).** A 16 KB second-stage bootloader
+  at `0x08000000` receives a new application image over CAN and writes it to the
+  app region at `0x08004000`; the 1 KB calibration page is preserved. The ESP32-C3
+  master accepts an `OTA,<node>,<size>,<crc32hex>` command + an XMODEM-1K transfer
+  over its UART and relays the image to the target node over CAN.
+  - Shared, host-tested protocol state machine (`motor_control_apm32/common/ota_protocol.*`,
+    CRC-32 `0xEDB88320`); `tests/host_ota` covers clean/unaligned transfers,
+    dropped-frame recovery, duplicates, oversize, and bad-CRC (16/16).
+  - App now links at `0x08004000`, sets `SCB->VTOR`, and handles a
+    reboot-into-bootloader CAN command (CONFIG `ext_cmd = 0xB0`, via a BKP_DR1
+    magic that survives the soft reset). New CMake option `WITH_BOOTLOADER`
+    (default ON; OFF restores the standalone `0x08000000` image).
+  - Tooling: `tools/ota_flash.py` (host XMODEM-1K sender) and
+    `tools/flash_bootloader_and_app.command` (one-shot SWD install). See
+    `docs/FIRMWARE_OVER_CAN.md`.
+  - Not yet hardware-validated end-to-end in this dev environment (no CAN
+    interface on the build host; master not flashable here). Builds + host tests
+    pass; validate the boot→app jump and a real transfer on hardware.
 
 ### Fixed
 - **`tools/probe_and_flash.command` now flashes reliably over the ST-Link.** Two

@@ -1,0 +1,356 @@
+#include "ota.h"
+#include "hal_uart.h"
+#include "hal_can.h"
+#include "hal_system.h"
+#include "hal_ble.h"
+#include "ble_message.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+/* ------------------------------------------------------------------ */
+/* CAN OTA protocol — MUST match motor_control_apm32/common/ota_protocol.h */
+/* ------------------------------------------------------------------ */
+#define OTA_CAN_ID_REQ   0x7DDu
+#define OTA_CAN_ID_RESP  0x7DEu
+
+#define OTA_OP_START 0xA0u
+#define OTA_OP_DATA  0xA1u
+#define OTA_OP_END   0xA2u
+#define OTA_OP_GO    0xA3u
+#define OTA_OP_PING  0xA4u
+
+#define OTA_ST_ACK   0x50u
+#define OTA_ST_NAK   0x51u
+#define OTA_ST_PONG  0x52u
+#define OTA_ST_DONE  0x53u
+
+/* CONFIG ext-cmd that reboots a running app into its bootloader. Must match
+ * CAN_CONFIG_CMD_REBOOT_BOOTLOADER in the slave's app_config.h. */
+#define CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0u
+#define MASTER_CAN_ID 0x000u
+
+/* ------------------------------------------------------------------ */
+/* XMODEM control characters                                           */
+/* ------------------------------------------------------------------ */
+#define X_SOH 0x01u   /* 128-byte packet  */
+#define X_STX 0x02u   /* 1024-byte packet */
+#define X_EOT 0x04u
+#define X_ACK 0x06u
+#define X_NAK 0x15u
+#define X_CAN 0x18u
+#define X_CRC 0x43u   /* 'C' : request 16-bit CRC mode */
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+static void ble_only(const char *msg)
+{
+    /* Progress during XMODEM: BLE only, never the (binary) host UART. */
+    hal_ble_send((const uint8_t *)msg, strlen(msg));
+}
+
+static uint16_t crc16_ccitt(const uint8_t *data, int len)
+{
+    uint16_t crc = 0;
+    for (int i = 0; i < len; i++) {
+        crc ^= (uint16_t)data[i] << 8;
+        for (int b = 0; b < 8; b++) {
+            crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) : (uint16_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+static void can_send_req(const uint8_t *data, uint8_t len)
+{
+    hal_can_send(OTA_CAN_ID_REQ, data, len, 20);
+}
+
+/* Wait for a slave response frame (id 0x7DE) for up to timeout_ms.
+ * Returns the response length (>0) and fills resp[8], or 0 on timeout. */
+static int can_wait_resp(uint8_t *resp, uint32_t timeout_ms)
+{
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+    while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        uint32_t id; uint8_t len; uint8_t buf[8];
+        if (hal_can_receive(&id, buf, &len, 10)) {
+            if (id == OTA_CAN_ID_RESP && len >= 1) {
+                memcpy(resp, buf, len);
+                return len;
+            }
+            /* ignore unrelated traffic */
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* CAN bootloader transactions                                         */
+/* ------------------------------------------------------------------ */
+
+/* Reboot the running app on `node` into its bootloader (CONFIG ext 0xB0). */
+static void reboot_target(uint8_t node)
+{
+    uint8_t f[8] = {0};
+    f[0] = 0x02;                              /* CAN_CMD_CONFIG */
+    f[1] = node;
+    f[4] = CAN_CONFIG_CMD_REBOOT_BOOTLOADER;
+    hal_can_send(MASTER_CAN_ID, f, 8, 20);
+}
+
+/* Poll PING until the target answers PONG (it is in the bootloader). */
+static bool wait_for_bootloader(uint8_t node, uint32_t timeout_ms)
+{
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+    while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        uint8_t ping[2] = { OTA_OP_PING, node };
+        can_send_req(ping, 2);
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 150);
+        if (n >= 2 && resp[0] == OTA_ST_PONG && resp[1] == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* START: announce image size, erase remote app region. Retried. */
+static bool ota_start(uint8_t node, uint32_t size)
+{
+    for (int retry = 0; retry < 5; retry++) {
+        uint8_t f[6] = { OTA_OP_START, node,
+                         (uint8_t)size, (uint8_t)(size >> 8),
+                         (uint8_t)(size >> 16), (uint8_t)(size >> 24) };
+        can_send_req(f, 6);
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 1000);  /* erase can take a while */
+        if (n >= 2 && resp[0] == OTA_ST_ACK && resp[1] == OTA_OP_START) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Send one DATA frame (up to 6 bytes) and wait for its ACK; stop-and-wait
+ * with retransmission on NAK/timeout. Returns true on ACK. */
+static bool ota_data(uint8_t seq, const uint8_t *data, uint8_t n)
+{
+    for (int retry = 0; retry < 8; retry++) {
+        uint8_t f[8];
+        f[0] = OTA_OP_DATA;
+        f[1] = seq;
+        memcpy(&f[2], data, n);
+        can_send_req(f, (uint8_t)(2 + n));
+
+        uint8_t resp[8];
+        int r = can_wait_resp(resp, 300);
+        if (r >= 3 && resp[0] == OTA_ST_ACK && resp[1] == OTA_OP_DATA) {
+            return true;                 /* accepted, next seq expected */
+        }
+        if (r >= 3 && resp[0] == OTA_ST_NAK && resp[1] == OTA_OP_DATA) {
+            /* slave expects resp[3]; for our in-order sender resend the frame */
+            continue;
+        }
+        /* timeout: resend */
+    }
+    return false;
+}
+
+static bool ota_end(uint32_t crc32)
+{
+    for (int retry = 0; retry < 5; retry++) {
+        uint8_t f[5] = { OTA_OP_END,
+                         (uint8_t)crc32, (uint8_t)(crc32 >> 8),
+                         (uint8_t)(crc32 >> 16), (uint8_t)(crc32 >> 24) };
+        can_send_req(f, 5);
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 1000);
+        if (n >= 1 && resp[0] == OTA_ST_DONE) {
+            return true;
+        }
+        if (n >= 1 && resp[0] == OTA_ST_NAK) {
+            return false;                /* CRC/size mismatch — do not retry */
+        }
+    }
+    return false;
+}
+
+static void ota_go(void)
+{
+    uint8_t f[1] = { OTA_OP_GO };
+    can_send_req(f, 1);
+}
+
+/* Forward `n` image bytes over CAN as 6-byte DATA frames. *seq rolls.
+ * Returns true on success. */
+static bool forward_image_bytes(const uint8_t *buf, uint32_t n, uint8_t *seq)
+{
+    uint32_t off = 0;
+    while (off < n) {
+        uint8_t chunk = (n - off >= 6) ? 6 : (uint8_t)(n - off);
+        if (!ota_data(*seq, &buf[off], chunk)) {
+            return false;
+        }
+        (*seq)++;
+        off += chunk;
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* XMODEM-1K receiver (host -> master), streaming to CAN as it arrives  */
+/* ------------------------------------------------------------------ */
+static int x_getc(uint32_t timeout_ms)
+{
+    uint8_t b;
+    if (hal_uart_read(&b, 1, timeout_ms) == 1) {
+        return (int)b;
+    }
+    return -1;
+}
+
+static void x_putc(uint8_t c)
+{
+    hal_uart_write(&c, 1);
+}
+
+/*
+ * Receive the image via XMODEM-1K and stream it to the slave bootloader,
+ * clamping the forwarded byte count to `size` (XMODEM pads the last packet).
+ * Returns true on a clean EOT after exactly `size` bytes were forwarded.
+ */
+static bool xmodem_receive_and_forward(uint32_t size, uint8_t *seq)
+{
+    uint8_t pkt[1024];
+    uint32_t forwarded = 0;
+    uint8_t expected_block = 1;
+    int crc_mode_tries = 0;
+
+    /* Drain any stale RX. */
+    { uint8_t junk[64]; while (hal_uart_read(junk, sizeof(junk), 0) > 0) {} }
+
+    /* Kick off CRC mode by sending 'C'; resend until the first packet. */
+    x_putc(X_CRC);
+
+    for (;;) {
+        int c = x_getc(2000);
+        if (c < 0) {
+            if (++crc_mode_tries > 10) { return false; }
+            x_putc(forwarded == 0 ? X_CRC : X_NAK);
+            continue;
+        }
+
+        if (c == X_EOT) {
+            x_putc(X_ACK);
+            return (forwarded == size);
+        }
+        if (c == X_CAN) {
+            return false;                       /* sender aborted */
+        }
+        if (c != X_SOH && c != X_STX) {
+            continue;                           /* noise; keep waiting */
+        }
+
+        int data_len = (c == X_STX) ? 1024 : 128;
+
+        int blk = x_getc(1000);
+        int nblk = x_getc(1000);
+        if (blk < 0 || nblk < 0 || ((blk + nblk) & 0xFF) != 0xFF) {
+            x_putc(X_NAK);
+            continue;
+        }
+        int got = 0;
+        while (got < data_len) {
+            int r = hal_uart_read(&pkt[got], data_len - got, 1000);
+            if (r <= 0) { break; }
+            got += r;
+        }
+        int ch = x_getc(1000);
+        int cl = x_getc(1000);
+        if (got != data_len || ch < 0 || cl < 0) { x_putc(X_NAK); continue; }
+
+        uint16_t want = (uint16_t)((ch << 8) | cl);
+        if (crc16_ccitt(pkt, data_len) != want) { x_putc(X_NAK); continue; }
+
+        if ((uint8_t)blk == (uint8_t)(expected_block - 1)) {
+            x_putc(X_ACK);                       /* duplicate: re-ACK, skip */
+            continue;
+        }
+        if ((uint8_t)blk != expected_block) {
+            x_putc(X_CAN); x_putc(X_CAN);        /* desync: abort */
+            return false;
+        }
+
+        /* Forward this packet's image bytes (clamped to the announced size). */
+        uint32_t take = data_len;
+        if (forwarded + take > size) { take = size - forwarded; }
+        if (take > 0) {
+            if (!forward_image_bytes(pkt, take, seq)) {
+                x_putc(X_CAN); x_putc(X_CAN);
+                return false;                    /* CAN side failed */
+            }
+            forwarded += take;
+        }
+
+        x_putc(X_ACK);
+        expected_block++;
+
+        if ((expected_block & 0x07u) == 0u) {
+            char p[48];
+            snprintf(p, sizeof(p), "{\"ota\":\"progress\",\"sent\":%lu}\n",
+                     (unsigned long)forwarded);
+            ble_only(p);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Command entry                                                       */
+/* ------------------------------------------------------------------ */
+bool ota_try_handle_command(const char *line)
+{
+    unsigned node = 0, size = 0;
+    unsigned long crc = 0;
+
+    if (strncmp(line, "OTA,", 4) != 0) {
+        return false;
+    }
+    if (sscanf(line, "OTA,%u,%u,%lx", &node, &size, &crc) != 3 ||
+        node < 1 || node > 6 || size == 0) {
+        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"usage: OTA,<node>,<size>,<crc32hex>\"}\n");
+        return true;
+    }
+
+    ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"start\",\"id\":%u,\"size\":%u}\n", node, size);
+
+    reboot_target((uint8_t)node);
+    if (!wait_for_bootloader((uint8_t)node, 5000)) {
+        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"target did not enter bootloader\"}\n");
+        return true;
+    }
+    if (!ota_start((uint8_t)node, size)) {
+        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"START not acked (erase failed?)\"}\n");
+        return true;
+    }
+
+    ble_only("{\"motor\":\"DC\",\"ota\":\"xfer\"}\n");
+
+    /* --- binary phase: keep the host UART clean for XMODEM --- */
+    uint8_t seq = 0;
+    bool ok = xmodem_receive_and_forward(size, &seq);
+
+    if (!ok) {
+        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"xmodem/transfer failed\"}\n");
+        return true;
+    }
+    if (!ota_end((uint32_t)crc)) {
+        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"image CRC/size rejected by node\"}\n");
+        return true;
+    }
+    ota_go();
+
+    ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"done\",\"id\":%u}\n", node);
+    return true;
+}
