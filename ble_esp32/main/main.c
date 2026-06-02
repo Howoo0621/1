@@ -23,6 +23,7 @@
 #include "ble_message.h"
 #include "buttons.h"
 #include "lightshow.h"
+#include "ota.h"
 
 /** @brief ESP-IDF log tag, used to distinguish log output from this module. */
 static const char *TAG = "GATEWAY_CTRL";
@@ -130,19 +131,6 @@ static void log_boot_diagnostics(void)
 }
 
 /**
- * @brief Map a hal_can_state_t to a short human-readable string.
- */
-static const char *can_state_str(hal_can_state_t s)
-{
-    switch (s) {
-        case HAL_CAN_STATE_RUNNING: return "RUNNING";
-        case HAL_CAN_STATE_BUS_OFF: return "BUS_OFF";
-        case HAL_CAN_STATE_STOPPED: return "STOPPED";
-        default:                    return "UNKNOWN";
-    }
-}
-
-/**
  * @brief Dedicated diagnostics task: prints comprehensive system / BLE / CAN
  *        status to the serial console at a fixed cadence.
  *
@@ -159,6 +147,13 @@ static void diagnostics_task(void *arg)
     const TickType_t period = pdMS_TO_TICKS(1000);
 
     while (1) {
+        /* Stay completely silent during an OTA transfer: any byte we print to
+         * UART0 would corrupt the XMODEM stream the OTA owns. */
+        if (ota_is_active()) {
+            vTaskDelay(period);
+            continue;
+        }
+
         /* --- System --- */
         ESP_LOGI(TAG, "---------------- DIAG ----------------");
         ESP_LOGI(TAG, "[SYS] uptime=%llus free_heap=%lu min_heap=%lu",
@@ -169,15 +164,8 @@ static void diagnostics_task(void *arg)
         /* --- BLE --- */
         hal_ble_log_status();
 
-        /* --- CAN --- */
-        hal_can_state_t cs = hal_can_get_state();
-        uint8_t tec = 0, rec = 0;
-        bool have_ec = hal_can_get_error_counters(&tec, &rec);
-        if (have_ec) {
-            ESP_LOGI(TAG, "[CAN] state=%s TEC=%u REC=%u", can_state_str(cs), tec, rec);
-        } else {
-            ESP_LOGI(TAG, "[CAN] state=%s (error counters unavailable)", can_state_str(cs));
-        }
+        /* --- CAN --- (state + error counters + TX/RX traffic counters) */
+        hal_can_log_status();
 
         vTaskDelay(period);
     }
@@ -229,6 +217,15 @@ void app_main(void)
     uint32_t report_timer = 0;
 
     while (1) {
+        /* During an OTA transfer the OTA task (on uart_rx) owns both the host
+         * UART and the CAN bus. Pause the control loop entirely: touching CAN
+         * here would steal the bootloader's response frames, and any UART print
+         * would corrupt the XMODEM stream. */
+        if (ota_is_active()) {
+            hal_delay_ms(CONTROL_LOOP_MS);
+            continue;
+        }
+
         gateway_can_health_check();
         gateway_can_rx_handler();
         gateway_update_motor_queue();

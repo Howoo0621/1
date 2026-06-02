@@ -92,3 +92,26 @@ void hal_can_restart(void);
  * @return true on success, false on failure
  */
 bool hal_can_get_error_counters(uint8_t *tec, uint8_t *rec);
+
+/**
+ * @brief Get CAN traffic counters accumulated since boot.
+ *
+ * Unlike the error counters, these report whether frames are actually flowing:
+ * a rising tx_ok with rx stuck at 0 is the classic "nobody is answering on the
+ * bus" signature. Any output pointer may be NULL to skip it.
+ *
+ * @param tx_ok   Output, successfully transmitted frame count.
+ * @param tx_fail Output, failed transmit count (timeout / no ACK).
+ * @param rx      Output, received frame count.
+ * @return None.
+ */
+void hal_can_get_traffic_counters(uint32_t *tx_ok, uint32_t *tx_fail, uint32_t *rx);
+
+/**
+ * @brief Print a comprehensive one-line CAN status (state + errors + traffic)
+ *        to the serial console, for live debugging of CAN communication.
+ *
+ * @param None.
+ * @return None.
+ */
+void hal_can_log_status(void);

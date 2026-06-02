@@ -32,12 +32,12 @@ class BLEMotorController:
         
         motor_devices = []
         for i, device in enumerate(devices):
-            if device.name and "DC_Motor" in device.name:
+            if device.name and "VeryFun" in device.name:
                 motor_devices.append(device)
                 print(f"  [{len(motor_devices)}] {device.name} ({device.address})")
         
         if not motor_devices:
-            print("❌ 未找到DC_Motor设备")
+            print("❌ 未找到VeryFun设备")
             return None
         
         return motor_devices

@@ -59,7 +59,7 @@ CONFIG_BT_NIMBLE_MESH=n
 # ============================================
 
 # 设备名称（可在代码中动态修改）
-CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="DC_Motor_Master"
+CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="VeryFun BLE"
 
 # 外观特征（通用设备）
 CONFIG_BT_NIMBLE_SVC_GAP_APPEARANCE=0x0000
@@ -139,7 +139,7 @@ CONFIG_BTDM_CTRL_HCI_MODE_VHCI=y
 #
 # 4. iOS连接测试：
 #    - 使用LightBlue或nRF Connect应用
-#    - 搜索"DC_Motor_Master"设备
+#    - 搜索"VeryFun BLE"设备
 #    - 连接后查看FFE0服务
 #    - 订阅FFE1特征值（接收数据）
 #    - 写入FFE2特征值（发送命令）

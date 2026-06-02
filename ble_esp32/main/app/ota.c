@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdarg.h>
 
 /* ------------------------------------------------------------------ */
 /* CAN OTA protocol — MUST match motor_control_apm32/common/ota_protocol.h */
@@ -46,10 +47,31 @@
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
 /* ------------------------------------------------------------------ */
+/* Set for the entire OTA transaction (bootloader entry → erase → XMODEM → GO).
+ * While true, the diag task and main loop must stay off the host UART (or they
+ * corrupt the XMODEM byte stream) and off the CAN RX queue (or they steal the
+ * bootloader's response frames). Volatile: read from other FreeRTOS tasks. */
+static volatile bool s_ota_active = false;
+
+bool ota_is_active(void)
+{
+    return s_ota_active;
+}
+
 static void ble_only(const char *msg)
 {
     /* Progress during XMODEM: BLE only, never the (binary) host UART. */
     hal_ble_send((const uint8_t *)msg, strlen(msg));
+}
+
+static void ble_only_fmt(const char *fmt, ...)
+{
+    char buf[96];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    ble_only(buf);
 }
 
 static uint16_t crc16_ccitt(const uint8_t *data, int len)
@@ -324,14 +346,23 @@ bool ota_try_handle_command(const char *line)
         return true;
     }
 
-    ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"start\",\"id\":%u,\"size\":%u}\n", node, size);
+    /* Claim the UART + CAN bus for the whole transaction: from here until we
+     * return, the diag task and main loop must stay silent (see ota_is_active).
+     * Pre-transfer notifications go to BLE only — a single 'C' byte ('D'C'... in
+     * "DC") on the host UART would trip the host's XMODEM CRC-mode detector and
+     * desync the handshake. The final result is sent over both links once the
+     * binary phase is over and the host is back in line-reading mode. */
+    s_ota_active = true;
+    ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"start\",\"id\":%u,\"size\":%u}\n", node, size);
 
     reboot_target((uint8_t)node);
     if (!wait_for_bootloader((uint8_t)node, 5000)) {
+        s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"target did not enter bootloader\"}\n");
         return true;
     }
     if (!ota_start((uint8_t)node, size)) {
+        s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"START not acked (erase failed?)\"}\n");
         return true;
     }
@@ -343,15 +374,18 @@ bool ota_try_handle_command(const char *line)
     bool ok = xmodem_receive_and_forward(size, &seq);
 
     if (!ok) {
+        s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"xmodem/transfer failed\"}\n");
         return true;
     }
     if (!ota_end((uint32_t)crc)) {
+        s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"image CRC/size rejected by node\"}\n");
         return true;
     }
     ota_go();
 
+    s_ota_active = false;
     ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"done\",\"id\":%u}\n", node);
     return true;
 }

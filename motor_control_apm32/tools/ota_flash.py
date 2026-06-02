@@ -129,7 +129,17 @@ def main():
     print(f"crc32  : 0x{crc:08x}")
     print(f"node   : {args.node}")
 
-    ser = serial.Serial(args.port, args.baud, timeout=1.0)
+    # Open WITHOUT asserting DTR/RTS. The bench master is on a CH340 wired
+    # TX/RX/GND only (no auto-reset); asserting the control lines on open can
+    # disturb it. Deasserting both is also the harmless "run, don't reset" state
+    # on a normal ESP auto-reset adapter, so this is safe everywhere.
+    ser = serial.Serial()
+    ser.port = args.port
+    ser.baudrate = args.baud
+    ser.timeout = 1.0
+    ser.dtr = False
+    ser.rts = False
+    ser.open()
     time.sleep(0.2)
     ser.reset_input_buffer()
 

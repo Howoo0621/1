@@ -24,3 +24,13 @@
  *        Runs synchronously on the caller's task (the UART RX task).
  */
 bool ota_try_handle_command(const char *line);
+
+/**
+ * @brief True while an OTA transfer is in progress.
+ *
+ * Other tasks MUST consult this and stay completely off the host UART and the
+ * CAN RX queue while it is true: any stray UART byte corrupts the XMODEM
+ * stream, and any concurrent hal_can_receive() steals the bootloader's CAN
+ * response frames from the OTA state machine. See main.c (diag task + main loop).
+ */
+bool ota_is_active(void);

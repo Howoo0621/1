@@ -37,11 +37,12 @@ static const char *TAG = "HAL_BLE";
 #define BLE_SVC_UART_UUID16                    0xFFE0
 #define BLE_SVC_UART_CHR_TX_UUID16             0xFFE1
 #define BLE_SVC_UART_CHR_RX_UUID16             0xFFE2
-/* Advertised BLE name. Must match what host tools scan for (web/iOS apps and
- * ble_test.py filter on the "DC_Motor" prefix; see CONFIG_BT_NIMBLE_SVC_GAP_
- * DEVICE_NAME="DC_Motor_Master"). A mismatch here makes the device invisible
- * to those scanners even though it is advertising correctly. */
-#define BLE_DEVICE_NAME                        "DC_Motor_Master"
+/* Advertised BLE name. Must match what host tools / the product app scan for
+ * (web/iOS apps and ble_test.py filter on the "VeryFun" prefix; see
+ * CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="VeryFun BLE"). A mismatch here makes the
+ * device undiscoverable to those scanners even though it is advertising
+ * correctly — this is exactly the "can't find VeryFun BLE" symptom. */
+#define BLE_DEVICE_NAME                        "VeryFun BLE"
 #define BLE_ADV_RETRY_DELAY_MS                 300
 #define BLE_ADV_WATCHDOG_INTERVAL_MS           5000
 
@@ -56,6 +57,23 @@ static bool g_ble_own_addr_valid = false;
 static char g_device_name[32] = BLE_DEVICE_NAME;
 static bool g_ble_host_synced = false;
 static TaskHandle_t g_ble_adv_task_handle = NULL;
+
+/*
+ * Connection/traffic counters for debugging "no BLE device" / "connects but
+ * nothing happens". Surfaced by hal_ble_log_status():
+ *   - synced=1 adv_active=1 conns=0   -> we ARE advertising; the phone/scanner
+ *     never connected (wrong app filter, out of range, iOS cache, BT off)
+ *   - conns>0 rx_bytes=0              -> connected, but the host never wrote to
+ *     the RX characteristic (wrong characteristic / app not sending)
+ *   - conn_fail>0                     -> connection attempts are failing midway
+ */
+static uint32_t g_ble_connect_count    = 0;
+static uint32_t g_ble_conn_fail_count  = 0;
+static uint32_t g_ble_disconnect_count = 0;
+static int      g_ble_last_disc_reason = 0;
+static uint32_t g_ble_rx_bytes         = 0;
+static uint32_t g_ble_tx_ok            = 0;
+static uint32_t g_ble_tx_fail          = 0;
 
 static void ble_start_advertising(void);
 static void ble_request_advertising_restart(void);
@@ -95,6 +113,7 @@ static int ble_svc_uart_chr_access(uint16_t conn_handle, uint16_t attr_handle,
         uint8_t *data = malloc(len);
         if (data) {
             os_mbuf_copydata(ctxt->om, 0, len, data);
+            g_ble_rx_bytes += len;
             if (g_rx_callback) {
                 g_rx_callback(data, len);
             }
@@ -120,13 +139,16 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg)
                     xSemaphoreTake(g_ble_mutex, portMAX_DELAY);
                     g_ble_conn_handle = event->connect.conn_handle;
                     g_ble_state = HAL_BLE_CONNECTED;
+                    g_ble_connect_count++;
                     xSemaphoreGive(g_ble_mutex);
-                    ESP_LOGI(TAG, "✅ iOS device connected");
+                    ESP_LOGI(TAG, "✅ iOS device connected (total connects=%lu)",
+                             (unsigned long)g_ble_connect_count);
                 }
             } else {
                 xSemaphoreTake(g_ble_mutex, portMAX_DELAY);
                 g_ble_conn_handle = BLE_HS_CONN_HANDLE_NONE;
                 g_ble_state = HAL_BLE_DISCONNECTED;
+                g_ble_conn_fail_count++;
                 xSemaphoreGive(g_ble_mutex);
                 ble_request_advertising_restart();
             }
@@ -135,6 +157,8 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg)
         case BLE_GAP_EVENT_DISCONNECT:
             ESP_LOGI(TAG, "BLE disconnected: reason=%d", event->disconnect.reason);
             xSemaphoreTake(g_ble_mutex, portMAX_DELAY);
+            g_ble_disconnect_count++;
+            g_ble_last_disc_reason = event->disconnect.reason;
             g_ble_conn_handle = BLE_HS_CONN_HANDLE_NONE;
             g_ble_state = HAL_BLE_DISCONNECTED;
             xSemaphoreGive(g_ble_mutex);
@@ -336,6 +360,7 @@ bool hal_ble_send(const uint8_t *data, uint16_t len)
 
     xSemaphoreTake(g_ble_mutex, portMAX_DELAY);
     if (g_ble_state != HAL_BLE_CONNECTED || g_ble_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        g_ble_tx_fail++;
         xSemaphoreGive(g_ble_mutex);
         return false;
     }
@@ -343,9 +368,17 @@ bool hal_ble_send(const uint8_t *data, uint16_t len)
     xSemaphoreGive(g_ble_mutex);
 
     struct os_mbuf *om = ble_hs_mbuf_from_flat(data, len);
-    if (om == NULL) return false;
+    if (om == NULL) {
+        g_ble_tx_fail++;
+        return false;
+    }
 
     int rc = ble_gatts_notify_custom(conn_handle, g_ble_tx_chr_val_handle, om);
+    if (rc == 0) {
+        g_ble_tx_ok++;
+    } else {
+        g_ble_tx_fail++;
+    }
     return (rc == 0);
 }
 
@@ -403,6 +436,21 @@ void hal_ble_log_status(void)
     ESP_LOGI(TAG, "[BLE] name=\"%s\" state=%s synced=%d adv_active=%d addr=%s conn_handle=%u",
              g_device_name, state_str, g_ble_host_synced, adv_active, addr_str,
              (state == HAL_BLE_CONNECTED) ? conn : 0xFFFF);
+    ESP_LOGI(TAG, "[BLE] conns=%lu conn_fail=%lu disc=%lu last_reason=%d | rx_bytes=%lu tx_ok=%lu tx_fail=%lu",
+             (unsigned long)g_ble_connect_count, (unsigned long)g_ble_conn_fail_count,
+             (unsigned long)g_ble_disconnect_count, g_ble_last_disc_reason,
+             (unsigned long)g_ble_rx_bytes, (unsigned long)g_ble_tx_ok,
+             (unsigned long)g_ble_tx_fail);
+
+    /* Actionable hints for the two failure shapes we care about. */
+    if (!g_ble_host_synced) {
+        ESP_LOGW(TAG, "[BLE] host not synced yet -- stack still starting, or it reset (see earlier log)");
+    } else if (!adv_active && state != HAL_BLE_CONNECTED) {
+        ESP_LOGW(TAG, "[BLE] not advertising and not connected -- device is invisible to scanners");
+    } else if (state != HAL_BLE_CONNECTED && g_ble_connect_count == 0) {
+        ESP_LOGW(TAG, "[BLE] advertising as \"%s\" but never connected -- check the scanner's name filter, "
+                      "range, and that BT is on", g_device_name);
+    }
 }
 
 bool hal_ble_get_peer_addr(uint8_t *mac_addr)
