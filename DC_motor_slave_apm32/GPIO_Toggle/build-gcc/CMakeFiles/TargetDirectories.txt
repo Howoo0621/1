@@ -1,7 +1,0 @@
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/dc_motor_slave_apm32.elf.dir
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/flash.dir
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/erase.dir
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/reset.dir
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/gdb.dir
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/edit_cache.dir
-/Users/alex/repos/puttreal-firmware-apm32/DC_motor_slave_apm32/GPIO_Toggle/build-gcc/CMakeFiles/rebuild_cache.dir

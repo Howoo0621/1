@@ -1,0 +1,30 @@
+# ---- macOS ----
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ---- Python (HIL test harness) ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# ---- CMake / Ninja build output ----
+# Slave (APM32) out-of-tree builds: build-gcc/, build-test/, build-host/, ...
+build/
+build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# ---- ESP-IDF (ble_master_esp32) ----
+# build/ is covered above; these are generated alongside it.
+sdkconfig.old
+dependencies.lock.bak
+
+# ---- Editor / misc ----
+*.swp
+*~
+*.log

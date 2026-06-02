@@ -90,12 +90,12 @@ USART1 doesn't confuse parsers.
 | `STATUS` | `[TS] STATUS k=v ...` | One line of K=V tokens. Schema in `conftest.py`. |
 | `MOVE <angle_x100> [speed]` | `[TS] OK MOVE dispatched` | Closed‑loop position command. Angle in centidegrees. |
 | `STOP` | `[TS] OK STOP dispatched` | Emergency stop. |
-| `CALIB` | `[TS] OK CALIB started` | Start the auto‑calibration sweep. Rotor must be free. |
+| `CALIB` | `[TS] OK CALIB started` | Start the auto‑calibration sweep directly (`CalibrationStart()`). Rotor must be free. |
 | `FAULT_CLR` | `[TS] OK FAULT cleared` | Clear latched protection. |
 | `CAN_QUERY` | `[TS] OK CAN_QUERY` | Dispatches a CAN QUERY frame. |
 | `CAN_ESTOP` | `[TS] OK STOP dispatched` | Dispatches a CAN ESTOP frame. |
 | `CAN_CTRL <angle_x100> <value>` | `[TS] OK CAN_CTRL dispatched` | Dispatches a CAN CONTROL frame. |
-| `CAN_CFG <ext_hex> <pwm> <to_s> <rep_s>` | `[TS] OK CAN_CFG dispatched` | Dispatches a CAN CONFIG frame. |
+| `CAN_CFG <ext_hex> <pwm> <to_s> <rep_s>` | `[TS] OK CAN_CFG dispatched` | Dispatches a CAN CONFIG frame. **`CAN_CFG A5 0 0 0`** exercises the production CAN-triggered calibration path (`ext_cmd = 0xA5`, `CAN_CONFIG_CMD_CALIBRATE`) — the same `ProcessCanCommand()` branch a real master broadcast hits, so it verifies recalibration end-to-end without a CAN adapter. |
 
 ## 5. Limitations
 

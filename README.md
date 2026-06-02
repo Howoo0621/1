@@ -13,7 +13,7 @@ the original ESP32 implementation is kept as the reference design.
 |------|------------|
 | `DC_motor_slave_apm32/GPIO_Toggle/` | **APM32F103CB slave firmware** — the active port (`Source/`, `Include/`, vendor `Libraries/`, Keil project, `CMakeLists.txt`). |
 | `DC_motor_slave_esp32/`  | Original ESP32-S3 slave firmware — the HAL-based reference the APM32 port was derived from. |
-| `DC_motor_master/`       | ESP32 master / gateway firmware. |
+| `ble_master_esp32/`       | ESP32 master / gateway firmware. |
 | `TestTooL/`              | Web BLE test page. |
 | `cmake/`, `openocd/`, `tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
 | `tests/hil/`             | Hardware-in-the-loop pytest suite (drives the UART debug shell). |
@@ -45,7 +45,11 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
   see *Notes*.)
 - **Auto-calibration** — sweeps to both mechanical end stops, maps raw encoder angle
   → operating window, and persists it to the last flash page (CRC-checked). Runs at
-  boot if no valid calibration is stored.
+  boot if no valid calibration is stored, and can be **re-triggered over CAN at any
+  time**: a CONFIG frame with `ext_cmd = 0xA5` (`CAN_CONFIG_CMD_CALIBRATE`), broadcast
+  (`target_id = 0`) to recalibrate every node at once. The ESP32 master issues this on
+  a `CALIB` / `{"action":"calibrate"}` host command and relays the per-node
+  limit/result event frames back as JSON.
 - **Protection** — encoder-angle-frozen stall + motion-timeout (primary), plus a
   current-based overcurrent/stall backstop (IPROPI ADC). Faults latch and report over CAN.
 - **Debug UART** — periodic status logging; an optional line-based command shell for
@@ -70,16 +74,20 @@ cmake --build DC_motor_slave_apm32/GPIO_Toggle/build-gcc
 
 ## Flash
 
-With an ST-Link on SWD:
+The macOS helper auto-detects the probe, builds, flashes, and attaches the UART monitor:
 ```bash
-cmake --build DC_motor_slave_apm32/GPIO_Toggle/build-gcc --target flash
+./tools/flash_and_monitor.command          # build-gcc → flash via ST-Link → monitor
 ```
 
-> **NRST caveat:** the board's 6-pin SWD/UART header does not route NRST, so
-> OpenOCD's `program` / `reset halt` can fail ("unable to reset target"). Flashing
-> then needs a software-reset (`SYSRESETREQ`) sequence — see
-> [`docs/DEV_ENV.md`](docs/DEV_ENV.md) and `tools/probe_and_flash.command`. UART ISP
-> via `stm32flash` (BOOT0 high + reset) is the fallback when no SWD probe is present.
+> **NRST caveat:** the board's 6-pin SWD/UART header does **not** route NRST, so
+> OpenOCD's `program` / `reset halt` (and `cmake --build … --target flash`) fail to
+> reset-halt into a clean state. `tools/probe_and_flash.command` works around this by
+> driving a software reset (`SYSRESETREQ` via AIRCR `0xE000ED0C`) with
+> `reset_config none` instead of SRST — the `Error: BUG: can't assert SRST` it logs is
+> benign. It detects the ST-Link with `ioreg` (`system_profiler SPUSBDataType` returns
+> empty on some hosts/dock topologies). UART ISP via `stm32flash` **cannot** work on
+> this header — there is no NRST to pulse the APM32 into its bootloader, so it always
+> times out at "Failed to init device". See [`docs/DEV_ENV.md`](docs/DEV_ENV.md).
 
 ## Test (hardware-in-the-loop)
 

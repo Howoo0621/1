@@ -89,6 +89,14 @@ The firmware uses two independent host interfaces:
 Wire both at the same time. Shared ground is mandatory; share **only one**
 power source for the target (USB‑UART bridge OR ST‑Link, not both).
 
+> **NRST is not routed on the production 6‑pin SWD/UART header.** SWDIO/SWCLK
+> are enough to flash and debug, but OpenOCD cannot assert a hardware reset, so
+> `program` / `reset halt` and `--target flash` fail to reset‑halt into a clean
+> state. `tools/probe_and_flash.command` works around this by driving a software
+> reset (`SYSRESETREQ` via AIRCR `0xE000ED0C`) with `reset_config none` — see
+> §5. The `NRST` line in the diagram below applies only if your board breaks it
+> out; otherwise leave it unconnected.
+
 ```
 ST‑Link V2          APM32F103CB        WCH USB‑UART
 ─────────           ───────────        ─────────────
@@ -104,12 +112,15 @@ GND    ──────┬─────► GND  ◄────────�
 ### Command‑line workflow
 
 ```bash
-# All-in-one — build, flash via SWD, drop into UART monitor:
+# All-in-one (recommended) — build, flash via SWD, drop into UART monitor.
+# Auto-detects the ST-Link (via `ioreg`) and uses the software-reset flash path:
 ./tools/flash_and_monitor.command
 
 # Or one step at a time:
-cmake --build DC_motor_slave_apm32/GPIO_Toggle/build-gcc --target flash
+./tools/probe_and_flash.command                 # NRST-safe flash (see NRST note above)
 ./tools/monitor_uart.command                    # Ctrl+] to exit
+# Note: `cmake --build … --target flash` uses OpenOCD `program … reset` and FAILS on
+# boards without NRST wired — use probe_and_flash.command instead.
 
 # Headless interactive GDB (two terminals):
 ./tools/start_openocd.command                   # terminal A: server on :3333
@@ -150,9 +161,10 @@ Install: `ms-vscode.cpptools`, `ms-vscode.cmake-tools`, `marus25.cortex-debug`.
 
 | Symptom | Likely cause / fix |
 |---|---|
-| `Error: open failed` on `openocd` | ST‑Link not enumerated. Unplug/replug, check `system_profiler SPUSBDataType \| grep -i st-link`. |
-| `Polling target … failed` | SWD pins repurposed by firmware. Hold NRST low and re‑run `flash`; the config uses `connect_assert_srst`. |
-| `Error: not halted` | Add `-c "reset halt"` before `program` (default config already does). |
+| `Error: open failed` on `openocd` | ST‑Link not enumerated. Unplug/replug, check `ioreg -p IOUSB -l \| grep -i stlink` (`system_profiler SPUSBDataType` returns empty on some hosts/dock topologies). |
+| `Failed to init device, timeout` (stm32flash) | The script fell back to UART ISP because it didn't see the ST-Link. UART ISP **cannot work** here — NRST isn't wired to pulse the bootloader. Fix the probe detection / replug the ST-Link; `probe_and_flash.command` now falls back to `ioreg`. |
+| `timed out waiting for target halted` / `Error: BUG: can't assert SRST` | NRST not routed — OpenOCD can't reset-halt. Use `probe_and_flash.command` (software reset via AIRCR). The `BUG: can't assert SRST` line itself is benign and OpenOCD still exits 0. |
+| Board silent, `mdw 0x08000000` = `0xffffffff` | Flash page 0 erased → invalid reset vector → instant HardFault (`pc=0xfffffffe`). Just re-flash; a healthy vector table reads `0x20005000 0x08004ae1`. Stored calibration in the last flash page survives. |
 | `wrong device, expected …` | OpenOCD checks IDCODE. The APM32F103 reports the STM32F103 IDCODE; if you see a mismatch on a clone probe, set `CPUTAPID 0x1ba01477` explicitly. |
 | Map shows `region 'FLASH' overflowed` | Switch to `-DCMAKE_BUILD_TYPE=MinSizeRel`, or move strings to `__attribute__((section(".rodata")))`. |
 | IntelliSense red squigglies | Rebuild after `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`; reload VS Code C/C++ extension. |

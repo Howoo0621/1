@@ -5,6 +5,31 @@ All notable changes to the APM32F103CB motor-slave firmware
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- **`tools/probe_and_flash.command` now flashes reliably over the ST-Link.** Two
+  bugs were making `./tools/flash_and_monitor.command` fall into a dead UART-ISP
+  path that always timed out (`Failed to init device, timeout`):
+  - Probe detection used `system_profiler SPUSBDataType`, which returns empty on
+    some hosts/dock topologies, so the connected ST-Link was never seen. It now
+    falls back to `ioreg -p IOUSB -l`.
+  - The OpenOCD path used `program … reset`, which can't reset-halt because NRST
+    isn't routed to the 6-pin header. It now uses a software reset (`SYSRESETREQ`
+    via AIRCR `0xE000ED0C`, `reset_config none`).
+  UART ISP via `stm32flash` is documented as non-functional on this header (no NRST).
+
+### Repo hygiene
+- Added a root `.gitignore` and untracked committed build output: the ESP-IDF
+  master `build/`, the slave `build-gcc/` / `build-test/` trees, `__pycache__/`,
+  `.pytest_cache/`, `.DS_Store`, and `sdkconfig.old`.
+
+### Notes
+- CAN-triggered recalibration (CONFIG frame `ext_cmd = 0xA5`, broadcast to all
+  nodes) was confirmed present in production on both the APM32 slave
+  (`ProcessCanCommand`) and the ESP32 master (`gateway.c` `CALIB` /
+  `{"action":"calibrate"}`), and verified end-to-end on hardware.
+
 ## [1.0.0] - 2026-06-01
 
 First reviewed and hardware-validated APM32 port. Verified on real hardware

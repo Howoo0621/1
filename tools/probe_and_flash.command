@@ -76,7 +76,15 @@ cmake --build "$BUILD_DIR" --parallel
 
 # ---- 3. USB probe enumeration ---------------------------------------------
 bold "[3/5] Detecting debug probe"
+# `system_profiler SPUSBDataType` returns empty on some hosts (sandboxed
+# shells, certain dock/hub topologies). Fall back to `ioreg`, which reliably
+# enumerates USB devices, so a connected ST-Link isn't missed (which would
+# wrongly drop us to UART ISP).
 USB_DUMP="$(system_profiler SPUSBDataType 2>/dev/null || true)"
+if [ -z "$(printf '%s' "$USB_DUMP" | tr -d '[:space:]')" ]; then
+    USB_DUMP="$(ioreg -p IOUSB -l 2>/dev/null || true)"
+fi
+# ioreg labels an ST-Link as "STM32 STLink" / "STMicroelectronics".
 PROBE=""
 if grep -qiE "ST-?Link|STMicro" <<<"$USB_DUMP"; then
     PROBE="stlink"
@@ -109,9 +117,29 @@ bold "[4/5] Flashing"
 flash_via_openocd() {
     local iface="$1"
     local cfg="$REPO_ROOT/openocd/apm32f103cb.cfg"
+    # NRST is NOT routed to this board's 6-pin SWD header, so the usual
+    # `program $ELF verify reset exit` (which relies on SRST + connect-under-
+    # reset) fails with "timed out waiting for target halted". Drive the reset
+    # over the AIRCR register instead: override reset_config/speed, software-
+    # reset via SYSRESETREQ, halt, disable SysTick + mask interrupts, then
+    # write/verify and AIRCR-reset again to run. The benign "BUG: can't assert
+    # SRST" line is expected with reset_config none.
     OPENOCD_INTERFACE="interface/${iface}.cfg" \
         openocd -f "$cfg" \
-                -c "program $ELF verify reset exit"
+                -c "reset_config none" \
+                -c "adapter speed 480" \
+                -c "init" \
+                -c "halt" \
+                -c "mww 0xE000ED0C 0x05FA0004" \
+                -c "sleep 50" \
+                -c "halt" \
+                -c "mww 0xE000E010 0" \
+                -c "reg primask 1" \
+                -c "flash write_image erase $ELF" \
+                -c "verify_image $ELF" \
+                -c "mww 0xE000ED0C 0x05FA0004" \
+                -c "sleep 50" \
+                -c "shutdown"
 }
 
 flash_via_stm32flash() {

@@ -1,0 +1,18 @@
+{
+  "idf.currentSetup": "/Users/alex/.espressif/v6.0.1/esp-idf",
+  "cmake.sourceDirectory": "C:/my/codeversion/DC_motor/20260515/ble_master_esp32/managed_components/espressif__led_strip/examples/led_strip_rmt_ws2812/main",
+  "idf.openOcdConfigs": [
+    "board/esp32c3-builtin.cfg"
+  ],
+  "idf.customExtraVars": {
+    "IDF_TARGET": "esp32c3"
+  },
+  "idf.portWin": "COM3",
+  "idf.flashType": "UART",
+  "clangd.path": "C:\\Espressif\\tools\\esp-clang\\esp-20.1.1_20250829\\esp-clang\\bin\\clangd.exe",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=**",
+    "--compile-commands-dir=c:\\my\\codeversion\\DC_motor\\20260515\\ble_master_esp32\\build"
+  ]
+}
