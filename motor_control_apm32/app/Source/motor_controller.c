@@ -2,6 +2,7 @@
 #include "app_config.h"
 #include "board_driver.h"
 #include "sensor_mt6701.h"
+#include "sensor_error.h"
 #include <math.h>
 
 void motor_ctrl_set_speed(motor_ctrl_t *ctrl, int speed);
@@ -10,7 +11,7 @@ static uint8_t s_encoder_last_ok = 0U;
 
 static bool motor_ctrl_angle_is_valid(float angle)
 {
-    return (s_encoder_last_ok != 0U) && isfinite(angle);
+    return SensorErrorAngleIsValid(s_encoder_last_ok, angle);
 }
 
 static float clamp_operating_angle(float angle)
@@ -316,8 +317,14 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
     }
     else if (!ctrl->is_startup_phase &&
              (fabsf(pos_err) > POSITION_TOLERANCE) &&
-             (fabsf(derivative) < stall_speed_thresh))
+             (angle_change < stall_speed_thresh))
     {
+        /* Stall = far from target while the MT6701 shaft angle is frozen.
+         * Gate on the actual measured movement (angle_change = |now - last|),
+         * NOT the PD-error derivative: during smooth tracking the error is
+         * near-constant (derivative ~ 0) even though the shaft is moving, and
+         * during the trajectory ramp the advancing profile masks a jam. Using
+         * the encoder delta makes this a true angle-frozen detector. */
         ctrl->stall_counter++;
         if (ctrl->stall_counter > stall_threshold)
         {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
 
 /*
  * Gateway module.
@@ -56,3 +57,26 @@ void gateway_broadcast_config(void);
  * @return None.
  */
 void gateway_update_motor_queue(void);
+
+/**
+ * @brief Start a bus-wide motor calibration: broadcast the calibrate command to
+ *        all slave nodes (same as the host "CALIB" command).
+ *
+ * Safe to call repeatedly — it is ignored while a calibration is already in
+ * progress. Used by the BOOT-button long-press handler.
+ *
+ * @param None.
+ * @return None.
+ */
+void gateway_start_calibration(void);
+
+/**
+ * @brief Report whether a bus-wide calibration is currently in progress.
+ *
+ * Becomes false once every node has reported its result or the calibration
+ * times out. Used to drive the status LED.
+ *
+ * @param None.
+ * @return true while calibration is pending or active, false otherwise.
+ */
+bool gateway_is_calibrating(void);

@@ -420,7 +420,44 @@ enum LoopMode: String {
             alarm("标定失败", (j["msg"] as? String) ?? "请检查机械限位、电源和编码器", true)
             return
         }
-        
+        if st == "calibration_complete" {
+            motors = motors.map { Motor(id: $0.id, pos: $0.pos, st: "standby") }
+            log("接收", "所有节点标定完成")
+            alarm("标定完成", "所有节点已完成自动标定并保存", false)
+            return
+        }
+        if st == "calibration_timeout" {
+            alarm("标定超时", (j["msg"] as? String) ?? "标定在限定时间内未完成，请检查机械限位、电源与编码器", true)
+            return
+        }
+        if st == "queue_skip" {
+            let idTxt = (j["id"] as? Int).map { "节点 0\($0)" } ?? "节点"
+            if let id = j["id"] as? Int, let i = motors.firstIndex(where: { $0.id == id }) { motors[i].st = "stalled" }
+            alarm("队列跳过", "\(idTxt) 因堵转被跳过：\((j["msg"] as? String) ?? "")", false)
+            return
+        }
+        if st == "sensor_error" {
+            let idTxt = (j["id"] as? Int).map { "节点 0\($0)" } ?? "节点"
+            if let id = j["id"] as? Int, let i = motors.firstIndex(where: { $0.id == id }) { motors[i].st = "sensor_error" }
+            alarm("传感器故障", (j["msg"] as? String) ?? "\(idTxt) 编码器读取失败", true)
+            return
+        }
+        if st == "sensor_recovered" {
+            let idTxt = (j["id"] as? Int).map { "节点 0\($0)" } ?? "节点"
+            if let id = j["id"] as? Int, let i = motors.firstIndex(where: { $0.id == id }) { motors[i].st = "standby" }
+            log("接收", "\(idTxt) 编码器已恢复")
+            return
+        }
+        if st == "config_updated" {
+            let f: (String) -> String = { k in (j[k] as? NSNumber)?.stringValue ?? "未知" }
+            let pwm = (j["min_pwm"] as? NSNumber)?.doubleValue ?? 0
+            let pct = pwm > 0 ? String(format: "%.1f", pwm / 100) : "未知"
+            alarm("配置已生效",
+                  "高度限幅 \(f("max_diff"))，延时 \(f("delay"))ms，死区 \(pct)%，超时 \(f("timeout"))s，上报 \(f("report_rate"))s，启动间隔 \(f("motor_start_delay"))ms",
+                  false)
+            return
+        }
+
         if st == "calibration_status" {
             if let results = j["results"] as? [String: String] {
                 let summary = results.keys.sorted().map { "节点 0\($0): \(results[$0] ?? "unknown")" }.joined(separator: "\n")

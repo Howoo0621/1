@@ -3,31 +3,43 @@
 
 #include <stdint.h>
 
-/* Fallback / default node id. The operational id is assigned at runtime by
- * the daisy-chain enumeration (see node_id.c) and persisted to flash; this
- * value is only used as a fallback for an un-provisioned board (e.g. before
- * its first enumeration, or by the bootloader when no id is stored yet). */
+/* Fallback / default node id, used by the bootloader before the app has an
+ * assigned id. Operationally the id is assigned at runtime by the ESP32 master
+ * (see node_id.c / can_service.c); a slave boots UNSET and waits for it. */
 #define MY_MOTOR_ID 1U
 
-/* ---- Daisy-chain node-id auto-enumeration (self-assign, power-on order) ----
- * Boards power up in physical/topological order via the PMOS soft-switch
- * cascade. On first boot an un-provisioned node probes the bus for the
- * highest id already claimed and claims max+1, then persists it to flash. */
+/* ---- Master-driven node-id enumeration (slave side) -----------------------
+ * The ESP32 master owns the id assignment; each APM32 slave is passive. A slave
+ * boots UNSET (no id, ignores motor commands) and waits for the master:
+ *   - ENUM_POLL  (master->bus): roll-call. A provisioned slave answers with
+ *                ENUM_ACK(id, uid).
+ *   - ENUM_OFFER (master->bus, data[0]=id): an UNSET slave may take that id; it
+ *                does so tentatively and answers ENUM_ACK(id, uid).
+ *   - ENUM_ASSIGN(master->bus, [0]=id [1..4]=target uid): the master relocates a
+ *                specific slave (collision resolution). The targeted slave
+ *                adopts the new id and re-ACKs.
+ * ENUM_ACK carries the board's 32-bit chip UID so the master can tell two
+ * boards apart and address one specifically. ACKs are delayed by a small
+ * uid-derived backoff so several slaves answering the same frame do not collide
+ * on the bus (the master still resolves any residual collision via ASSIGN).
+ *
+ * This is independent of power-on order, so it is robust to software reboots
+ * (e.g. OTA) that bypass the PMOS power-on cascade. */
 #define NODE_ID_UNSET 0U
 #define NODE_ID_MIN 1U
-#define NODE_ID_MAX 32U
-/* Each upstream node answers every probe, so traffic scales with
- * (upstream nodes) x (probes sent). At 50 kbps a 1-byte frame is ~1.3 ms, so
- * keep resends sparse: ~3 probes over the window supports chains of ~16 nodes
- * comfortably. The node only needs to hear the highest id once. */
-#define NODE_ID_ENUM_WINDOW_MS 60U        /* listen window for probe replies   */
-#define NODE_ID_ENUM_PROBE_RESEND_MS 20U  /* re-send probe within the window   */
-#define CAN_ENUM_PROBE_MARKER 0x01U       /* probe frame data[0]               */
+#define NODE_ID_MAX 6U
+
+/* Spread (ms) for the uid-derived ENUM_ACK backoff: a slave answers a POLL/OFFER
+ * after (uid % NODE_ID_ENUM_ACK_SPREAD_MS) ms, so concurrent answers are
+ * staggered across the bus rather than colliding. */
+#define NODE_ID_ENUM_ACK_SPREAD_MS 48U
 
 /* Enumeration CAN ids — clear of the motor protocol (0x000 cmd, 0x001-0x0NN
  * feedback, 0x100+id events) and the OTA bootloader (0x7DD/0x7DE). */
-#define CAN_STD_ID_ENUM_PROBE 0x7E0U      /* unprovisioned node -> bus: report id */
-#define CAN_STD_ID_ENUM_REPLY 0x7E1U      /* provisioned node -> bus: data[0]=id   */
+#define CAN_STD_ID_ENUM_OFFER  0x7E0U   /* master -> bus: data[0]=offered id        */
+#define CAN_STD_ID_ENUM_ACK    0x7E1U   /* slave  -> master: [0]=id [1..4]=uid32    */
+#define CAN_STD_ID_ENUM_ASSIGN 0x7E2U   /* master -> bus: [0]=id [1..4]=target uid32 */
+#define CAN_STD_ID_ENUM_POLL   0x7E3U   /* master -> bus: roll-call (no payload)     */
 
 #define CONTROL_LOOP_MS 10U
 #define DEFAULT_REPORT_MS 1000U
@@ -81,11 +93,15 @@
 /* CONFIG ext-cmd that reboots the node into the CAN bootloader for a
  * firmware-over-CAN update (sets the BKP magic, then SYSRESETREQ). */
 #define CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0U
-/* CONFIG ext-cmd that clears the persisted node id and resets the node so it
- * re-enumerates. To renumber the whole chain in topological order, broadcast
- * this and then power-cycle (a soft reset alone does not re-establish the
- * PMOS power-on ordering). */
-#define CAN_CONFIG_CMD_RESET_NODE_ID 0xB1U
+/* 0xB1 was CAN_CONFIG_CMD_RESET_NODE_ID, which erased the persisted node id.
+ * The id is no longer stored in flash (it re-enumerates on every power-on), so
+ * the command is obsolete; renumbering the chain just needs a power-cycle. The
+ * opcode is left reserved to avoid reuse. */
+/* CONFIG ext-cmd that puts the running app into "receive a new bootloader over
+ * CAN" mode: the app flashes the 16 KB boot region at 0x08000000 (the
+ * bootloader cannot rewrite itself). Pairs with 0xB0 (which updates the app
+ * region) to make the entire firmware field-updatable. See bootloader_update.c. */
+#define CAN_CONFIG_CMD_UPDATE_BOOTLOADER 0xB2U
 
 #define MOTOR_STATUS_IDLE 0U
 #define MOTOR_STATUS_RUNNING 1U

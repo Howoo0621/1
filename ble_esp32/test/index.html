@@ -204,6 +204,10 @@
                 <label>状态上报率 (s)</label>
                 <input type="number" id="cfg-report" value="1" step="1" min="1">
             </div>
+            <div class="input-wrap">
+                <label>电机启动间隔 (ms)</label>
+                <input type="number" id="cfg-start-delay" value="1500" step="50" min="0">
+            </div>
             <div>
                 <button class="btn-config" onclick="sendConfigCmd()">💾 写入固件配置</button>
             </div>
@@ -706,12 +710,49 @@
                     }
                     return;
                 }
+                if (data.status === 'calibration_complete') {
+                    log('✅ 所有节点已完成自动标定并保存。', 'log-rx');
+                    showCalibToast('标定完成', '所有节点标定完成', 'ok');
+                    for (let i = 1; i <= 6; i++) {
+                        const b = document.getElementById(`status-${i}`);
+                        if (b) { b.textContent = 'standby'; b.className = 'status-badge status-standby'; }
+                    }
+                    return;
+                }
+                if (data.status === 'calibration_timeout') {
+                    log(`⏱️ 标定超时：${data.msg || '在限定时间内未完成，请检查机械限位、电源与编码器。'}`, 'log-err');
+                    showCalibToast('标定超时', data.msg || '标定超时', 'err');
+                    return;
+                }
+                if (data.status === 'queue_skip') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    log(`⚠️ 队列跳过：${idText} 因堵转被跳过 ${data.msg || ''}`, 'log-warning');
+                    const b = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (b) { b.textContent = 'stalled'; b.className = 'status-badge status-stalled'; }
+                    return;
+                }
+                if (data.status === 'sensor_error') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    log(`❌ ${idText} 传感器故障：${data.msg || '编码器读取失败'}`, 'log-err');
+                    showCalibToast('传感器故障', data.msg || `${idText} 编码器读取失败`, 'err');
+                    const b = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (b) { b.textContent = 'sensor_error'; b.className = 'status-badge status-stalled'; }
+                    return;
+                }
+                if (data.status === 'sensor_recovered') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    log(`✅ ${idText} 编码器已恢复`, 'log-rx');
+                    const b = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (b) { b.textContent = 'standby'; b.className = 'status-badge status-standby'; }
+                    return;
+                }
 
                 if (data.status === 'config_updated') {
                     const percent = data.min_pwm ? (data.min_pwm / 100).toFixed(1) : "未知";
                     const timeoutMsg = data.timeout ? data.timeout : "未知";
                     const reportMsg = data.report_rate ? data.report_rate : "未知";
-                    log(`配置已生效: 高度限幅 ${data.max_diff}, 延时 ${data.delay}ms, 死区 ${percent}%, 超时 ${timeoutMsg}s, 上报 ${reportMsg}s`, 'log-warning');
+                    const startMsg = data.motor_start_delay ?? "未知";
+                    log(`配置已生效: 高度限幅 ${data.max_diff}, 延时 ${data.delay}ms, 死区 ${percent}%, 超时 ${timeoutMsg}s, 上报 ${reportMsg}s, 启动间隔 ${startMsg}ms`, 'log-warning');
                     return;
                 }
 
@@ -776,17 +817,19 @@
         const minPwm = document.getElementById('cfg-min-pwm').value;
         const timeout = document.getElementById('cfg-timeout').value;
         const report = document.getElementById('cfg-report').value;
-        
-        const payload = JSON.stringify({ 
-            action: "config", 
-            max_diff: parseFloat(diff), 
+        const startDelay = document.getElementById('cfg-start-delay').value;
+
+        const payload = JSON.stringify({
+            action: "config",
+            max_diff: parseFloat(diff),
             delay_ms: parseInt(delay),
             min_pwm_percent: parseFloat(minPwm),
             timeout_s: parseInt(timeout),
-            report_s: parseInt(report)
+            report_s: parseInt(report),
+            start_delay_ms: parseInt(startDelay)
         });
         ws.send(payload);
-        log(`下发配置: 高度限幅${diff}, 延时${delay}ms, 死区${minPwm}%, 超时${timeout}s, 上报${report}s`, 'log-tx');
+        log(`下发配置: 高度限幅${diff}, 延时${delay}ms, 死区${minPwm}%, 超时${timeout}s, 上报${report}s, 启动间隔${startDelay}ms`, 'log-tx');
     }
 
     function sendGroupCmd() {

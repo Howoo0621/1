@@ -1,4 +1,5 @@
 #include "sensor_mt6701.h"
+#include "sensor_error.h"
 #include "board_config.h"
 #include "app_config.h"
 #include "apm32f10x_gpio.h"
@@ -214,6 +215,14 @@ static uint8_t Mt6701ReadByte(uint8_t ack)
     return byte;
 }
 
+/* Read ONE register in its own I2C transaction (addr+W, reg, repeated-start,
+ * addr+R, read 1 byte, NACK, stop). The angle's two bytes are read with two
+ * separate calls (see Mt6701ReadAngleRaw) rather than a single multi-byte burst
+ * ON PURPOSE: a burst read would rely on the device auto-incrementing its
+ * register pointer, and if it does not, the second byte just repeats the first,
+ * turning the 14-bit angle into a ~1.4 deg staircase (frozen within each
+ * high-byte band) — which makes calibration's stable-angle detector fire after
+ * a tiny move. Addressing each register explicitly avoids that dependency. */
 static uint8_t Mt6701ReadReg(uint8_t reg, uint8_t *value)
 {
     uint8_t ok = 0U;
@@ -269,20 +278,19 @@ uint8_t Mt6701ReadAngleRaw(uint16_t *rawAngle)
     uint8_t hi = 0U;
     uint8_t lo = 0U;
 
+    /* Two separate single-register reads (NOT one burst) — see Mt6701ReadReg
+     * for why. 14-bit angle = ANGLE_H[7:0] (high 8) | ANGLE_L[7:2] (low 6). */
     if ((rawAngle == NULL) ||
         (Mt6701ReadReg(BOARD_MT6701_ANGLE_H, &hi) == 0U) ||
         (Mt6701ReadReg(BOARD_MT6701_ANGLE_L, &lo) == 0U))
     {
-        if (s_errorCount < 255U)
-        {
-            s_errorCount++;
-        }
+        s_errorCount = SensorErrorCountUpdate(s_errorCount, 0U);
         return 0U;
     }
 
     *rawAngle = (uint16_t)(((uint16_t)hi << 6) | (lo >> 2));
     s_lastRawCount = *rawAngle;
-    s_errorCount = 0U;
+    s_errorCount = SensorErrorCountUpdate(s_errorCount, 1U);
     return 1U;
 }
 
@@ -361,4 +369,34 @@ uint8_t Mt6701GetErrorCount(void)
 uint16_t Mt6701GetLastRawCount(void)
 {
     return s_lastRawCount;
+}
+
+/* ---------------------------------------------------------------- */
+/* Bring-up diagnostics (MT6701_DIAG build)                          */
+/* ---------------------------------------------------------------- */
+uint8_t Mt6701DebugIdleLines(void)
+{
+    uint8_t v = 0U;
+
+    Mt6701SdaHigh();   /* release: OD-high = Hi-Z, held high only by a pull-up */
+    Mt6701SclHigh();
+    Mt6701Delay();
+    if (GPIO_ReadInputBit(GPIOB, BOARD_I2C_SDA_PIN) != 0U) { v |= 0x01U; }
+    if (GPIO_ReadInputBit(GPIOB, BOARD_I2C_SCL_PIN) != 0U) { v |= 0x02U; }
+    return v;
+}
+
+uint8_t Mt6701DebugProbeAddr(uint8_t addr7)
+{
+    uint8_t ack;
+
+    Mt6701Start();
+    ack = Mt6701WriteByte((uint8_t)((addr7 << 1) | 0U));   /* address + write bit */
+    Mt6701Stop();
+    return ack;
+}
+
+uint8_t Mt6701DebugReadReg(uint8_t reg, uint8_t *value)
+{
+    return Mt6701ReadReg(reg, value);
 }

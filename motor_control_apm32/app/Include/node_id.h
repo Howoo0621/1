@@ -2,27 +2,33 @@
 #define NODE_ID_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
-/* Runtime, flash-persisted daisy-chain node id.
+/* Runtime node id, assigned by the ESP32 master (master-driven enumeration).
  *
- * NodeIdInit() must be called once at boot, after BoardCanInit() (it uses the
- * CAN bus) and SystemTickInit() (it uses the millisecond clock). It loads a
- * previously assigned id from flash, or — on an un-provisioned board — probes
- * the bus for the highest id already claimed by upstream nodes and claims the
- * next one, then persists it. Because power cascades down the chain in
- * topological order, node 1 claims 1, node 2 sees 1 and claims 2, and so on.
+ * The slave is passive: NodeIdInit() only initialises local state (id = UNSET,
+ * read the chip UID). The id is then set when the master offers/assigns one over
+ * CAN (see can_service.c, ENUM_OFFER / ENUM_ASSIGN). Until provisioned the node
+ * has id NODE_ID_UNSET and ignores motor commands.
  *
- * Steady-state CAN handling (can_service.c) answers enumeration probes with
- * NodeIdGet() so a downstream node can discover this node during its boot. */
+ * The id is not stored in flash, so on every (re)boot — including an OTA
+ * software reboot that bypasses the power-on cascade — the node comes up UNSET
+ * and is re-assigned by the master. The chip UID lets the master tell boards
+ * apart and target one specifically. */
 
 void NodeIdInit(void);
 
-/* The assigned id (NODE_ID_MIN..NODE_ID_MAX) once provisioned, or
- * NODE_ID_UNSET before NodeIdInit() completes. */
+/* The assigned id (NODE_ID_MIN..NODE_ID_MAX), or NODE_ID_UNSET if the master
+ * has not yet provisioned this node. */
 uint8_t NodeIdGet(void);
 
-/* Clears the persisted id and resets the MCU so it re-enumerates. Does not
- * return. Used by the CAN_CONFIG_CMD_RESET_NODE_ID command. */
-void NodeIdResetAndReboot(void);
+/* Set the node id (called when the master offers/assigns one). Out-of-range
+ * values other than NODE_ID_UNSET are ignored. */
+void NodeIdSet(uint8_t id);
+
+/* This node's 32-bit chip UID, reported in ENUM_ACK so the master can
+ * distinguish boards. Read from the MCU unique-device-id registers, folded to
+ * 32 bits. Stable per physical board. */
+uint32_t NodeIdGetUid(void);
 
 #endif /* NODE_ID_H */

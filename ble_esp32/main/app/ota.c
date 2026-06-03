@@ -31,6 +31,10 @@
 /* CONFIG ext-cmd that reboots a running app into its bootloader. Must match
  * CAN_CONFIG_CMD_REBOOT_BOOTLOADER in the slave's app_config.h. */
 #define CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0u
+/* CONFIG ext-cmd that puts a running app into "receive a new bootloader over
+ * CAN" mode so it flashes its own 16 KB boot region (the bootloader cannot
+ * rewrite itself). Must match CAN_CONFIG_CMD_UPDATE_BOOTLOADER in the slave. */
+#define CAN_CONFIG_CMD_UPDATE_BOOTLOADER 0xB2u
 /* MASTER_CAN_ID comes from app_config.h (the gateway/broadcast CAN id). */
 
 /* ------------------------------------------------------------------ */
@@ -120,6 +124,19 @@ static void reboot_target(uint8_t node)
     f[0] = 0x02;                              /* CAN_CMD_CONFIG */
     f[1] = node;
     f[4] = CAN_CONFIG_CMD_REBOOT_BOOTLOADER;
+    hal_can_send(MASTER_CAN_ID, f, 8, 20);
+}
+
+/* Put the running app on `node` into bootloader-receive mode (CONFIG ext 0xB2)
+ * so it flashes its own boot region. Unlike reboot_target the node does NOT
+ * reset — it stays in the app and answers OTA frames (PING/PONG, START/...) the
+ * same way the bootloader does, but writes 0x08000000 instead of the app. */
+static void enter_app_bootloader_update(uint8_t node)
+{
+    uint8_t f[8] = {0};
+    f[0] = 0x02;                              /* CAN_CMD_CONFIG */
+    f[1] = node;
+    f[4] = CAN_CONFIG_CMD_UPDATE_BOOTLOADER;
     hal_can_send(MASTER_CAN_ID, f, 8, 20);
 }
 
@@ -387,5 +404,70 @@ bool ota_try_handle_command(const char *line)
 
     s_ota_active = false;
     ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"done\",\"id\":%u}\n", node);
+    return true;
+}
+
+/*
+ * Phase B of a combined firmware update: flash the target's 16 KB BOOTLOADER
+ * region over CAN. Identical wire flow to ota_try_handle_command(), except the
+ * node is put into app-side bootloader-receive mode (CONFIG 0xB2) instead of
+ * being rebooted into its bootloader — the running app is the one writing the
+ * boot region, since the bootloader cannot rewrite itself. On GO the node
+ * resets into the new bootloader.
+ *
+ * Host line: "OTABL,<node>,<size>,<crc32hex>" followed by an XMODEM-1K transfer
+ * of the BOOTLOADER .bin (linked at 0x08000000, <= 16 KB).
+ *
+ * DANGER: from START (which erases the boot region) until a verified image is
+ * committed, the node has no valid bootloader — a power loss in that window
+ * bricks it (SWD recovery only). Run only with stable power.
+ */
+bool ota_try_handle_bootloader_command(const char *line)
+{
+    unsigned node = 0, size = 0;
+    unsigned long crc = 0;
+
+    if (strncmp(line, "OTABL,", 6) != 0) {
+        return false;
+    }
+    if (sscanf(line, "OTABL,%u,%u,%lx", &node, &size, &crc) != 3 ||
+        node < 1 || node > 6 || size == 0) {
+        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"usage: OTABL,<node>,<size>,<crc32hex>\"}\n");
+        return true;
+    }
+
+    s_ota_active = true;
+    ble_only_fmt("{\"motor\":\"DC\",\"otabl\":\"start\",\"id\":%u,\"size\":%u}\n", node, size);
+
+    enter_app_bootloader_update((uint8_t)node);
+    if (!wait_for_bootloader((uint8_t)node, 5000)) {
+        s_ota_active = false;
+        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"target did not enter bootloader-update mode\"}\n");
+        return true;
+    }
+    if (!ota_start((uint8_t)node, size)) {
+        s_ota_active = false;
+        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"START not acked (boot erase failed?)\"}\n");
+        return true;
+    }
+
+    ble_only("{\"motor\":\"DC\",\"otabl\":\"xfer\"}\n");
+
+    uint8_t seq = 0;
+    bool ok = xmodem_receive_and_forward(size, &seq);
+    if (!ok) {
+        s_ota_active = false;
+        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"xmodem/transfer failed\"}\n");
+        return true;
+    }
+    if (!ota_end((uint32_t)crc)) {
+        s_ota_active = false;
+        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"boot image CRC/size rejected by node\"}\n");
+        return true;
+    }
+    ota_go();   /* node verifies the new boot vector and resets into it */
+
+    s_ota_active = false;
+    ble_message_send_fmt("{\"motor\":\"DC\",\"otabl\":\"done\",\"id\":%u}\n", node);
     return true;
 }

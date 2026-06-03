@@ -16,8 +16,10 @@
  * CAN plumbing, and the jump.
  *
  * CAN: 50 kbps (reuses BoardCanInit). OTA frames: requests on 0x7DD,
- * responses on 0x7DE. Node id = the persisted daisy-chain id (falls back to
- * MY_MOTOR_ID if none has been enumerated yet).
+ * responses on 0x7DE. Node id = the daisy-chain id the application enumerated
+ * and handed over in BKP_DR2 when it rebooted us (the id is no longer stored
+ * in flash); falls back to MY_MOTOR_ID if none was handed over (e.g. recovery
+ * of a board whose app never ran — broadcast OTA still reaches it).
  */
 #include "apm32f10x.h"
 #include "apm32f10x_rcm.h"
@@ -30,8 +32,7 @@
 
 #include "board_driver.h"
 #include "board_config.h"
-#include "app_config.h"        /* MY_MOTOR_ID (fallback id) */
-#include "node_id_storage.h"   /* persisted daisy-chain node id */
+#include "app_config.h"        /* MY_MOTOR_ID (fallback id), NODE_ID_MIN/MAX */
 #include "ota_layout.h"
 #include "ota_protocol.h"
 
@@ -99,6 +100,16 @@ static void bl_puts(const char *s)
         while (USART_ReadStatusFlag(USART1, USART_FLAG_TXBE) == RESET) { }
         USART_TxData(USART1, (uint16_t)*s++);
     }
+}
+
+/* Print an unsigned 32-bit value in decimal (OTA debug instrumentation). */
+static void bl_putu(uint32_t v)
+{
+    char buf[11];
+    int i = 10;
+    buf[10] = '\0';
+    do { buf[--i] = (char)('0' + (v % 10U)); v /= 10U; } while (v != 0U);
+    bl_puts(&buf[i]);
 }
 
 /* ---------------------------------------------------------------- */
@@ -245,6 +256,22 @@ static int bkp_force_update_and_clear(void)
     return force;
 }
 
+/* Node id the application enumerated and stashed in BKP_DR2 before rebooting
+ * us. Backup access must already be enabled (bkp_force_update_and_clear). A
+ * full power cycle clears the backup domain to 0 (out of range), so a board
+ * that came up cold falls back to MY_MOTOR_ID; that path auto-jumps to the app
+ * anyway, and a broadcast OTA still reaches it. */
+static uint8_t bkp_node_id(void)
+{
+    uint16_t id = BAKPR_ReadBackupRegister(BAKPR_DATA2);
+
+    if ((id >= NODE_ID_MIN) && (id <= NODE_ID_MAX))
+    {
+        return (uint8_t)id;
+    }
+    return (uint8_t)MY_MOTOR_ID;
+}
+
 /* ---------------------------------------------------------------- */
 int main(void)
 {
@@ -257,13 +284,14 @@ int main(void)
     uint32_t deadline;
     uint32_t led_next = 0U;
     uint8_t led_on = 0U;
+    uint32_t dbg_next_recv = 1024U;   /* OTA progress: print every 1 KB */
 
     SystemClockConfig();
     bl_systick_init();
     BoardGpioInit();      /* CAN pins + LED + drv pins (harmless here) */
     BoardCanInit();       /* 50 kbps, accept-all filter -> FIFO0       */
     bl_uart_init();
-    bl_puts("\r\nBL v1 (CAN OTA)\r\n");
+    bl_puts("\r\nBL v1 (CAN OTA, dbg)\r\n");
 
     force = bkp_force_update_and_clear();
     valid = app_is_valid();
@@ -278,15 +306,10 @@ int main(void)
     io.ctx = NULL;
     io.app_capacity = OTA_APP_CAPACITY;
 
-    /* Use the persisted daisy-chain id so per-node OTA targeting matches the
-     * running application; fall back to the default for an un-enumerated board
-     * (broadcast OTA still reaches it regardless). */
-    uint8_t my_node;
-    if (NodeIdStorageLoad(&my_node) == 0U)
-    {
-        my_node = (uint8_t)MY_MOTOR_ID;
-    }
-    ota_init(&ctx, &io, my_node);
+    /* Use the daisy-chain id the app handed over in BKP_DR2 so per-node OTA
+     * targeting matches the running application; falls back to the default for
+     * a board whose app never ran (broadcast OTA still reaches it regardless). */
+    ota_init(&ctx, &io, bkp_node_id());
 
     deadline = bl_millis() + BL_LISTEN_WINDOW_MS;
 
@@ -305,6 +328,40 @@ int main(void)
 
             engaged = 1;            /* committed to OTA; never auto-jump now */
             if (n != 0U) { bl_can_send(resp, n); }
+
+            /* ---- OTA debug instrumentation (slave UART, PA9 @ 115200) ----
+             * Progress every 1 KB shows how far the transfer got; a NAK print
+             * pinpoints a stall with its opcode, error code, and flash offset.
+             * If the UART shows "BL rx=7168" then goes silent (no NAK), the
+             * DATA frame stopped arriving (CAN-side). If it shows "BL NAK
+             * err=2", a flash program failed at that offset. */
+            if ((n >= 2U) && (resp[0] == OTA_ST_ACK) && (resp[1] == OTA_OP_START))
+            {
+                bl_puts("BL START size="); bl_putu(ctx.img_size); bl_puts("\r\n");
+                dbg_next_recv = 1024U;
+            }
+            if (ctx.recv >= dbg_next_recv)
+            {
+                bl_puts("BL rx="); bl_putu(ctx.recv);
+                bl_puts(" woff="); bl_putu(ctx.woff);
+                bl_puts(" seq="); bl_putu(ctx.exp_seq);
+                bl_puts("\r\n");
+                dbg_next_recv = ctx.recv + 1024U;
+            }
+            if ((n >= 1U) && (resp[0] == OTA_ST_DONE))
+            {
+                bl_puts("BL DONE recv="); bl_putu(ctx.recv); bl_puts("\r\n");
+            }
+            if ((n >= 3U) && (resp[0] == OTA_ST_NAK))
+            {
+                bl_puts("BL NAK op="); bl_putu(resp[1]);
+                bl_puts(" err="); bl_putu(resp[2]);
+                bl_puts(" recv="); bl_putu(ctx.recv);
+                bl_puts(" woff="); bl_putu(ctx.woff);
+                bl_puts(" expseq="); bl_putu(ctx.exp_seq);
+                bl_puts("\r\n");
+            }
+
             if (jump != 0) { jump_to_app(); }
         }
         else if (auto_jump && !engaged && (bl_millis() >= deadline))

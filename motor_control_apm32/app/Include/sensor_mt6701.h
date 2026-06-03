@@ -17,4 +17,18 @@ float Mt6701GetLastRawDeg(void);
 uint8_t Mt6701GetErrorCount(void);
 uint16_t Mt6701GetLastRawCount(void);
 
+/* ---- Bring-up diagnostics (used by the MT6701_DIAG build) ---- */
+
+/* Release SDA and SCL and sample their idle levels. bit0 = SDA (PB10),
+ * bit1 = SCL (PB11). A healthy bus with pull-ups reads both = 1. */
+uint8_t Mt6701DebugIdleLines(void);
+
+/* 7-bit I2C address probe: START, write (addr7<<1)|W, sample the ACK, STOP.
+ * Returns 1 if the address ACKed. NOTE: if SDA is stuck low every address
+ * "ACKs" (false) — that all-addresses-ACK result itself diagnoses a stuck bus. */
+uint8_t Mt6701DebugProbeAddr(uint8_t addr7);
+
+/* Public wrapper to read one register (returns 1 on success). */
+uint8_t Mt6701DebugReadReg(uint8_t reg, uint8_t *value);
+
 #endif /* SENSOR_MT6701_H */

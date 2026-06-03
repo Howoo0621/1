@@ -4,11 +4,13 @@
 #include "board_driver.h"
 #include "can_service.h"
 #include "sensor_mt6701.h"
+#include "sensor_error.h"
 #include "system_state.h"
 #include "system_tick.h"
 #include "motor_controller.h"
 #include "calib_storage.h"
 #include "node_id.h"
+#include "bootloader_update.h"
 #include "adc_service.h"
 #include "control_protection.h"
 #include "apm32f10x_gpio.h"
@@ -492,8 +494,9 @@ static void CalibrationUpdate(void)
 
 #ifdef WITH_BOOTLOADER
 /* Reboot into the CAN bootloader for a firmware-over-CAN update. Writes the
- * BKP magic (survives the soft reset; consumed by the bootloader) and issues
- * SYSRESETREQ. Does not return. */
+ * BKP magic (survives the soft reset; consumed by the bootloader) plus this
+ * node's enumerated id (so the bootloader can target per-node OTA without the
+ * id being stored in flash), then issues SYSRESETREQ. Does not return. */
 static void RebootToBootloader(void)
 {
     volatile uint32_t drain;
@@ -504,6 +507,7 @@ static void RebootToBootloader(void)
     RCM_EnableAPB1PeriphClock(RCM_APB1_PERIPH_PMU | RCM_APB1_PERIPH_BAKR);
     PMU_EnableBackupAccess();
     BAKPR_ConfigBackupRegister(BAKPR_DATA1, OTA_BKP_MAGIC);
+    BAKPR_ConfigBackupRegister(BAKPR_DATA2, (uint16_t)NodeIdGet());
 
     DebugUartSendString("Rebooting into CAN bootloader for OTA");
     DebugUartSendLineEnd();
@@ -585,17 +589,26 @@ ProcessCanCommand(const CanCommandFrame_t *cmd)
             {
                 RebootToBootloader();   /* does not return */
             }
-#endif
-            if (cmd->config_ext_cmd == CAN_CONFIG_CMD_RESET_NODE_ID)
+            if (cmd->config_ext_cmd == CAN_CONFIG_CMD_UPDATE_BOOTLOADER)
             {
                 volatile uint32_t drain;
 
+                /* Phase B of a combined firmware update: receive a new
+                 * bootloader image over CAN and flash the boot region. Stop the
+                 * motor, flush the log, then hand off to the blocking receiver
+                 * (resets on a verified image, returns here on abort/timeout). */
                 motor_ctrl_emergency_stop(&s_motor);
-                DebugUartSendString("CONFIG reset node id: erase + reset");
+                BoardSetMotorPhase(0U);
+                SystemStateSet(SYSTEM_STATE_STOPPED);
+                DebugUartSendString("CONFIG update bootloader: receiving boot region over CAN");
                 DebugUartSendLineEnd();
                 for (drain = 0U; drain < 400000U; drain++) { }  /* flush UART */
-                NodeIdResetAndReboot();   /* clears flash, resets MCU; no return */
+                BootloaderUpdateReceive();
+                DebugUartSendString("Bootloader update aborted/timed out; app resumed");
+                DebugUartSendLineEnd();
+                break;
             }
+#endif
             if (cmd->config_ext_cmd == CAN_CONFIG_CMD_CALIBRATE)
             {
                 CalibrationStart();
@@ -622,20 +635,13 @@ ProcessCanCommand(const CanCommandFrame_t *cmd)
 
 static void CheckAndReportSensorError(void)
 {
-    uint8_t errorCount = Mt6701GetErrorCount();
+    bool reported = (s_sensorErrorReported != 0U);
 
-    if (errorCount >= SENSOR_ERROR_THRESHOLD)
+    if (SensorErrorReportUpdate(Mt6701GetErrorCount(), SENSOR_ERROR_THRESHOLD, &reported))
     {
-        if (s_sensorErrorReported == 0U)
-        {
-            CanServiceSendFeedback(&s_motor, CAN_CMD_QUERY, MOTOR_STATUS_SENSOR_ERROR);
-            s_sensorErrorReported = 1U;
-        }
+        CanServiceSendFeedback(&s_motor, CAN_CMD_QUERY, MOTOR_STATUS_SENSOR_ERROR);
     }
-    else if ((errorCount == 0U) && (s_sensorErrorReported != 0U))
-    {
-        s_sensorErrorReported = 0U;
-    }
+    s_sensorErrorReported = reported ? 1U : 0U;
 }
 
 static void DebugPrintMt6701Raw(void)
@@ -788,6 +794,72 @@ static void RunControlLoop(void)
     }
 }
 
+#ifdef MT6701_DIAG
+/* MT6701 bring-up diagnostic. Runs forever instead of the control loop (motor +
+ * CAN are never started, so it is safe on the bench). Once per second it prints
+ * the idle SDA/SCL line levels, an I2C address scan, and the raw angle-register
+ * bytes — enough to tell "SDA stuck low" from "device absent" from "device OK".
+ * Enable with -DMT6701_DIAG (CMake option MT6701_DIAG=ON). */
+static void Mt6701DiagLoop(void)
+{
+    uint8_t idle;
+    uint8_t count;
+    uint8_t a;
+
+    DebugUartSendString("=== MT6701 DIAG (motor+CAN disabled) PB10=SDA PB11=SCL addr=0x06 ===");
+    DebugUartSendLineEnd();
+
+    /* One-time bus health + I2C address scan. */
+    idle = Mt6701DebugIdleLines();
+    DebugUartSendString("idle SDA=");
+    DebugUartSendUint((idle & 0x01U) ? 1U : 0U);
+    DebugUartSendString(" SCL=");
+    DebugUartSendUint((idle & 0x02U) ? 1U : 0U);
+    DebugUartSendString("  (healthy bus = 1 1)");
+    DebugUartSendLineEnd();
+
+    DebugUartSendString("i2c scan ack:");
+    count = 0U;
+    for (a = 1U; a < 0x78U; a++)
+    {
+        if (Mt6701DebugProbeAddr(a) != 0U)
+        {
+            DebugUartSendString(" ");
+            DebugUartSendHex8(a);
+            count++;
+        }
+    }
+    if (count == 0U)
+    {
+        DebugUartSendString(" none");
+    }
+    DebugUartSendString("  n=");
+    DebugUartSendUint(count);
+    DebugUartSendLineEnd();
+    DebugUartSendString("--- streaming angle via Mt6701ReadAngleRaw @ ~150ms; sweep the rotor ---");
+    DebugUartSendLineEnd();
+
+    /* Fast stream of the production read path so we can watch it track. */
+    for (;;)
+    {
+        uint16_t raw = 0U;
+        uint8_t ok = Mt6701ReadAngleRaw(&raw);
+
+        DebugUartSendString("raw=");
+        DebugUartSendUint(raw);
+        DebugUartSendString(" angle_x100=");
+        DebugUartSendUint(((uint32_t)raw * 36000U) / 16384U);
+        DebugUartSendString(" ok=");
+        DebugUartSendUint(ok);
+        DebugUartSendString(" err=");
+        DebugUartSendUint(Mt6701GetErrorCount());
+        DebugUartSendLineEnd();
+
+        SystemTickDelayMs(150U);
+    }
+}
+#endif /* MT6701_DIAG */
+
 int main(void)
 {
     uint8_t needBootCalib = 0U;
@@ -804,18 +876,18 @@ int main(void)
 
     BoardGpioInit();
     DebugUartInit();
+
+#ifdef MT6701_DIAG
+    Mt6701Init();
+    Mt6701DiagLoop();   /* never returns; CAN/motor are never started */
+#endif
+
     BoardCanInit();
 
-    /* Resolve this node's daisy-chain id: load the persisted value, or — on an
-     * un-provisioned board — claim the next id after the highest already on the
-     * bus. Boards power up in topological order (PMOS soft-switch cascade), so
-     * ids end up matching the physical chain order. Must run after BoardCanInit
-     * (uses the bus) and before steady-state CAN traffic. */
+    /* Init the node-id module (reads the chip UID, starts UNSET). The id itself
+     * is assigned at runtime by the ESP32 master over CAN — the slave is passive
+     * and ignores motor commands until provisioned (see can_service.c). */
     NodeIdInit();
-
-    /* Stagger steady-state start by the assigned id so nodes do not all hit the
-     * bus / start moving at the same instant (matches the ESP32 boot flow). */
-    SystemTickDelayMs((uint32_t)NodeIdGet() * 10U);
 
     BoardPwmInit();
     AdcServiceInit();

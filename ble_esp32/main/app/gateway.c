@@ -8,6 +8,7 @@
 #include "hal_system.h"
 #include "ble_message.h"
 #include "ota.h"
+#include "enum_manager.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -271,6 +272,7 @@ void gateway_init(void)
     for (int i = 0; i < MOTOR_TOTAL_COUNT; i++) {
         gateway_clear_calib_progress((uint8_t)(i + 1));
     }
+    enum_manager_init();
 }
 
 /**
@@ -370,6 +372,9 @@ void gateway_can_rx_handler(void)
 {
     gateway_process_pending_calibration();
 
+    /* Drive the master-driven node-id enumeration (POLL/OFFER/ASSIGN cycle). */
+    enum_manager_tick(hal_system_get_tick_ms());
+
     /** Received CAN frame ID. */
     uint32_t id;
 
@@ -377,6 +382,14 @@ void gateway_can_rx_handler(void)
     uint8_t  data[8], len;
 
     while (hal_can_receive(&id, data, &len, 0)) {
+        /* ENUM_ACK(id, uid) from a slave answering POLL/OFFER/ASSIGN. */
+        if (id == CAN_STD_ID_ENUM_ACK && len >= 5) {
+            uint32_t uid = (uint32_t)data[1] | ((uint32_t)data[2] << 8) |
+                           ((uint32_t)data[3] << 16) | ((uint32_t)data[4] << 24);
+            enum_manager_on_ack(data[0], uid);
+            continue;
+        }
+
         if (id == MASTER_CAN_ID && len >= 5 && data[0] == 0x02 &&
             data[4] == CAN_CONFIG_CMD_CALIBRATE) {
             if (!s_calibration_active && !s_calibration_pending) {
@@ -782,6 +795,16 @@ static void handle_calibration(void)
     gateway_request_calibration_broadcast();
 }
 
+void gateway_start_calibration(void)
+{
+    gateway_request_calibration_broadcast();
+}
+
+bool gateway_is_calibrating(void)
+{
+    return s_calibration_active || s_calibration_pending;
+}
+
 static void handle_query(void)
 {
     /* The gateway itself has no motor/angle sensor, so it only reports its alive status; each slave node reports its angle in its own query response. */
@@ -840,8 +863,12 @@ static void handle_config(const char *line)
  */
 void gateway_process_line(const char *line)
 {
-    /* Firmware-over-CAN update: "OTA,<node>,<size>,<crc32hex>" then an
-     * XMODEM-1K transfer. Runs the whole transfer synchronously here. */
+    /* Firmware-over-CAN update, then an XMODEM-1K transfer; runs synchronously
+     * here. "OTABL," (bootloader region) is matched first because "OTA," is a
+     * prefix of it. */
+    if (ota_try_handle_bootloader_command(line)) {
+        return;
+    }
     if (ota_try_handle_command(line)) {
         return;
     }

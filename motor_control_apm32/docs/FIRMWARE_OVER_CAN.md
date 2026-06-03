@@ -10,20 +10,25 @@ to use it.
 > The document below is the architecture/protocol reference behind it.
 
 > **Status / testing:** the protocol state machine is covered by host unit tests
-> (`motor_control_apm32/tests/host_ota`, 16/16). The bootloader and the relinked application **build
-> and fit** (bootloader 5.8 KB / 16 KB; app 21.8 KB / 111 KB). The end-to-end
-> CAN transfer has **not** been hardware-validated in this dev environment (no
-> CAN interface on the build host, and the ESP32-C3 master cannot be flashed
-> here). Validate the boot→app jump and a real transfer on hardware before
-> relying on it in production.
+> (`motor_control_apm32/tests/host_ota`, 19/19 — including a 16 KB boot-region
+> backend). The bootloader and the relinked application **build and fit**
+> (bootloader 5.7 KB / 16 KB; app 18 KB / 111 KB). The **app-region** CAN update
+> (phase A) has been hardware-validated on all 6 nodes. The **bootloader update
+> over CAN** (phase B / `OTABL`, the app writing its own boot region) is **new
+> and has NOT been hardware-validated** — the ESP32 master and `ota_flash.py`
+> changes could not be exercised in this dev environment (no CAN interface, the
+> C3 master cannot be flashed here). Validate phase B on a sacrificial board
+> with stable power and an SWD probe attached before relying on it.
 
 ## Flash layout (APM32F103CB, 128 KB)
 
 | Region | Address | Size | Contents |
 |--------|---------|------|----------|
-| Bootloader | `0x08000000` | 16 KB | CAN receiver, never updated over CAN |
+| Bootloader | `0x08000000` | 16 KB | CAN receiver; updatable over CAN by the app (phase B, below) |
 | Application | `0x08004000` | 111 KB | the image transferred over CAN |
 | Calibration | `0x0801FC00` | 1 KB | MT6701 map, **preserved** across updates |
+
+Both code regions are field-updatable over CAN — see [Updating the whole firmware](#updating-the-whole-firmware-bootloader--app). Only the very first install (or a brick recovery) needs SWD: a blank chip has nothing running to receive CAN frames.
 
 Single source of truth: `motor_control_apm32/common/ota_layout.h`.
 
@@ -31,9 +36,10 @@ Single source of truth: `motor_control_apm32/common/ota_layout.h`.
 
 | Piece | Path | Role |
 |-------|------|------|
-| Protocol state machine | `motor_control_apm32/common/ota_protocol.{c,h}` | pure-C, HAL-independent receive logic + CRC32; shared by the bootloader and the host tests |
-| Bootloader | `motor_control_apm32/bootloader/` | wires the protocol to FMC flash + CAN; decides app-vs-update at boot |
-| Application hooks | `motor_control_apm32/app` (`WITH_BOOTLOADER`) | linked at `0x08004000`, sets `VTOR`, handles the reboot-to-bootloader CAN command |
+| Protocol state machine | `motor_control_apm32/common/ota_protocol.{c,h}` | pure-C, HAL-independent receive logic + CRC32; shared by the bootloader, the **app-side bootloader updater**, and the host tests |
+| Bootloader | `motor_control_apm32/bootloader/` | wires the protocol to FMC flash + CAN; decides app-vs-update at boot; writes the **app** region |
+| Application hooks | `motor_control_apm32/app` (`WITH_BOOTLOADER`) | linked at `0x08004000`, sets `VTOR`, handles the reboot-to-bootloader CAN command (and hands its enumerated node id to the bootloader in `BKP_DR2`) |
+| App-side bootloader updater | `motor_control_apm32/app/Source/bootloader_update.c` | the same protocol state machine with a backend pointed at the **boot** region; entered by CONFIG `0xB2`, writes `0x08000000` (the app is the only safe writer for it) |
 | Master bridge | `ble_esp32/main/app/ota.c` | XMODEM-1K over UART → CAN OTA frames |
 | Host tool | `motor_control_apm32/tools/ota_flash.py` | sends the header + XMODEM-1K image to the master |
 | Combined SWD flash | `motor_control_apm32/tools/flash_bootloader_and_app.command` | first-time install of bootloader + app |
@@ -78,6 +84,13 @@ programs flash word-by-word as bytes arrive and pads a partial final word with
 Only one node updates at a time: START is addressed to a specific node id, so
 other powered nodes ignore the session and avoid ACK collisions.
 
+The bootloader knows its own node id because the application writes its
+runtime-enumerated id into backup register `BKP_DR2` just before rebooting into
+the bootloader (the id is no longer kept in flash — it re-enumerates on every
+power-on). A board whose application never ran (e.g. recovery) has no id in
+`BKP_DR2` and falls back to `MY_MOTOR_ID`; a broadcast OTA (`node = 0xFF`) still
+reaches it.
+
 ## Usage
 
 ### One-time install (per board, over SWD)
@@ -106,12 +119,66 @@ The master also exposes the **reboot-into-bootloader** step on its own: a CONFIG
 CAN frame with `ext_cmd = 0xB0` (`CAN_CONFIG_CMD_REBOOT_BOOTLOADER`) makes the
 running application set the BKP magic and `SYSRESETREQ` into the bootloader.
 
+## Updating the whole firmware (bootloader + app)
+
+The bootloader cannot rewrite itself — a chip cannot erase the pages it is
+executing from. So updating the **entire** firmware over CAN is done in two
+phases, each with a writer that never touches its own region:
+
+| Phase | Writer | Writes | Entered by | Host header |
+|-------|--------|--------|-----------|-------------|
+| **A** | bootloader | app region `0x08004000` | reboot into bootloader (CONFIG `0xB0`) | `OTA,<node>,<size>,<crc>` |
+| **B** | running app | boot region `0x08000000` | app bootloader-receive mode (CONFIG `0xB2`) | `OTABL,<node>,<size>,<crc>` |
+
+Phase B (`bootloader_update.c`) reuses the exact same `ota_protocol.c` state
+machine and the same `0x7DD`/`0x7DE` CAN ids — only the flash backend differs
+(it targets the 16 KB boot region, capacity-checked at START). The running app
+already knows its enumerated node id, so per-node START targeting works without
+the `BKP_DR2` hand-off the bootloader needs. After a CRC-verified image whose
+reset vector looks sane, the app `SYSRESETREQ`s into the new bootloader.
+
+Drive both phases from one command:
+
+```bash
+# Builds combined_firmware.bin too (single archival image); the over-CAN update
+# consumes the two .bin halves:
+./motor_control_apm32/tools/flash_bootloader_and_app.command   # (over SWD, first install)
+
+# Combined field update over CAN — app first (safe), then bootloader:
+motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 \
+    --app        motor_control_apm32/app/build-gcc/motor_control_apm32.bin \
+    --bootloader motor_control_apm32/bootloader/build-gcc/dc_motor_bootloader.bin
+```
+
+The tool always flashes the **app first**: after phase A the node has a new app
+plus the still-valid old bootloader (a safe state), so a botched phase B is
+retriable while the app keeps running.
+
+> ### ⚠️ Brick risk — phase B only
+> From the moment phase B's START **erases** the boot region until the new image
+> is verified and committed, the node has **no valid bootloader**. A power loss
+> in that ~seconds window leaves the reset vector erased → HardFault on next
+> reset → **SWD recovery only**. Mitigations built in: the app is the writer (so
+> a *failed transfer* leaves the node running the app and the master can simply
+> retry — only physical power loss bricks it), the new boot vector is
+> sanity-checked before the reset, and an oversize image is rejected at START.
+> **Operationally: keep power stable during phase B, send only a known-good
+> bootloader `.bin`, and do not power-cycle a node whose phase B was interrupted
+> until it has been re-flashed.**
+
+A blank chip (no bootloader at all) cannot be reached over CAN — nothing is
+running to receive frames. The first install must be SWD
+(`flash_bootloader_and_app.command`).
+
 ## Recovery
 
 - A node with an invalid/half-written app **stays in the bootloader** and keeps
   answering PING, so re-running `ota_flash.py` recovers it — no SWD needed.
-- If both halves are lost (e.g. bootloader corrupted), reinstall over SWD with
-  `motor_control_apm32/tools/flash_bootloader_and_app.command`.
+- A **failed phase-B (bootloader) transfer** that did not lose power leaves the
+  node running its app, so re-running the `--bootloader` step recovers it over
+  CAN. Only a power loss *during* the boot-region write needs SWD.
+- If the bootloader is lost (corrupted, or power lost mid-phase-B), reinstall
+  over SWD with `motor_control_apm32/tools/flash_bootloader_and_app.command`.
 - The 1 KB calibration page is never erased by an update, so calibration
   survives.
 

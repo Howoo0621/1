@@ -126,7 +126,12 @@ class WebGatewayController:
                             # 将发送任务安全地抛给主协程的事件循环
                             asyncio.run_coroutine_threadsafe(client.send(line), client.loop)
                         # 只记录重要事件，避免心跳刷屏
-                        if '"status":"arrived"' in line or '"status":"calibrated"' in line or '"status":"error"' in line or '"status":"stalled"' in line:
+                        _log_events = ('"status":"arrived"', '"status":"calibrated"',
+                                       '"status":"error"', '"status":"stalled"',
+                                       '"status":"calibration_complete"', '"status":"calibration_timeout"',
+                                       '"status":"sensor_error"', '"status":"sensor_recovered"',
+                                       '"status":"queue_skip"')
+                        if any(ev in line for ev in _log_events):
                             print(f"[UART→WEB] {line[:100]}{'...' if len(line) > 100 else ''}", flush=True)
             except Exception:
                 pass
@@ -214,13 +219,15 @@ class WebGatewayController:
                     min_pwm_percent = data.get("min_pwm_percent", 45.0)
                     timeout_s = data.get("timeout_s", 6)
                     report_s = data.get("report_s", 1)
-                    
-                    print(f"[CMD] ⚙️ 配置: 高度限幅={max_diff}, 延时={delay_ms}ms, PWM={min_pwm_percent}%", flush=True)
-                    
+                    start_delay_ms = data.get("start_delay_ms", 1500)
+
+                    print(f"[CMD] ⚙️ 配置: 高度限幅={max_diff}, 延时={delay_ms}ms, PWM={min_pwm_percent}%, 启动间隔={start_delay_ms}ms", flush=True)
+
                     if not self.simulation_mode and self.ser:
                         raw_min_pwm = int(min_pwm_percent * 100)
                         raw_min_pwm = max(0, min(raw_min_pwm, 10000))
-                        cfg_str = f"CFG,{max_diff},{delay_ms},{raw_min_pwm},{timeout_s},{report_s}\n"
+                        # 当前固件 CFG 需要 6 个字段：相邻限幅,延时,最小PWM,超时,上报,启动间隔
+                        cfg_str = f"CFG,{max_diff},{delay_ms},{raw_min_pwm},{timeout_s},{report_s},{start_delay_ms}\n"
                         self.ser.write(cfg_str.encode('utf-8'))
                         print(f"[UART] 已发送配置到串口: {cfg_str.strip()}", flush=True)
                     else:
@@ -232,7 +239,8 @@ class WebGatewayController:
                             "delay": delay_ms,
                             "min_pwm": int(min_pwm_percent * 100),
                             "timeout": timeout_s,
-                            "report_rate": report_s
+                            "report_rate": report_s,
+                            "motor_start_delay": start_delay_ms
                         }))
                 
                 # 3. 处理运动控制

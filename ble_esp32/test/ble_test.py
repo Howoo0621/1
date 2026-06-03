@@ -87,12 +87,14 @@ async def interactive_mode(controller):
     print("\n" + "="*60)
     print("BLE透传测试工具 - 交互模式")
     print("="*60)
-    print("命令示例：")
+    print("命令示例（运动值为高度 0~254，-1=忽略；并非角度）：")
     print("  1. 查询状态: {\"action\":\"query\"}")
-    print("  2. 急停:     {\"action\":\"estop\"}")
-    print("  3. 运动:     1234567890,225,225,225,225,225,225")
-    print("  4. 配置:     CFG,20.0,500,4500,6,1,1500")
-    print("  5. 退出:     quit")
+    print("  2. 自动标定: {\"action\":\"calibrate\"}")
+    print("  3. 急停:     {\"action\":\"estop\"}")
+    print("  4. 运动:     1234567890,225,225,225,225,225,225")
+    print("  5. 配置:     CFG,相邻限幅,延时ms,最小PWM,超时s,上报s,启动间隔ms")
+    print("              例: CFG,20.0,500,4500,6,1,1500")
+    print("  6. 退出:     quit")
     print("="*60 + "\n")
     
     while True:
@@ -118,9 +120,9 @@ async def auto_test(controller):
     tests = [
         ("查询状态", '{"action":"query"}'),
         ("配置参数", "CFG,20.0,500,4500,6,1,1500"),
-        ("运动到225度", f"{int(asyncio.get_event_loop().time() * 1000)},225,225,225,225,225,225"),
+        ("运动到高度225 (约88%)", f"{int(asyncio.get_event_loop().time() * 1000)},225,225,225,225,225,225"),
         ("等待3秒", None),
-        ("运动到240度", f"{int(asyncio.get_event_loop().time() * 1000)},240,240,240,240,240,240"),
+        ("运动到高度240 (约94%)", f"{int(asyncio.get_event_loop().time() * 1000)},240,240,240,240,240,240"),
         ("等待3秒", None),
         ("急停", '{"action":"estop"}'),
     ]

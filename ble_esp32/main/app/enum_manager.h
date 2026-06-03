@@ -1,0 +1,34 @@
+#pragma once
+
+#include <stdint.h>
+
+/*
+ * Master-driven node-id enumeration manager (ESP32 master side).
+ *
+ * Drives the assignment protocol over CAN: a periodic cycle broadcasts
+ * ENUM_POLL (roll-call) + ENUM_OFFER (lowest free id), collects ENUM_ACK(id,uid)
+ * answers from the slaves for a short window, then folds them in via the pure
+ * enum_logic — resolving duplicate claims with ENUM_ASSIGN and freeing the slots
+ * of boards that have gone missing. Converges quickly while < 6 boards are
+ * present, then settles to a ~1 Hz heartbeat once all 6 are assigned.
+ *
+ * Wiring: enum_manager_init() once at startup; enum_manager_tick() every control
+ * loop; enum_manager_on_ack() from the CAN RX path for each ENUM_ACK frame.
+ * Must not run during an OTA transfer (the caller already pauses the loop then).
+ */
+
+/** Reset assignment state and arm the first cycle. */
+void enum_manager_init(void);
+
+/** Advance the enumeration state machine. @param now_ms monotonic ms clock. */
+void enum_manager_tick(uint32_t now_ms);
+
+/** Feed one ENUM_ACK observation from the CAN RX path. */
+void enum_manager_on_ack(uint8_t id, uint32_t uid);
+
+/** Number of ids currently assigned to a present board (0..6). */
+uint8_t enum_manager_assigned_count(void);
+
+/** Write a one-line "ENUM assigned=N: 1=<uid> 2=<uid> ..." summary into buf,
+ *  for diagnostics. Shows exactly which chip UID holds each id. */
+void enum_manager_status(char *buf, int buflen);

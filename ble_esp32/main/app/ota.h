@@ -6,12 +6,15 @@
  * Firmware-over-CAN OTA bridge.
  *
  * The host sends, over the master's UART:
- *     OTA,<node>,<size>,<crc32hex>\n
- * then an XMODEM-1K transfer of the raw application .bin.
+ *     OTA,<node>,<size>,<crc32hex>\n     (application image)
+ *     OTABL,<node>,<size>,<crc32hex>\n   (bootloader image, phase B)
+ * each followed by an XMODEM-1K transfer of the raw .bin.
  *
- * The master reboots the target slave into its CAN bootloader, then forwards
- * the image to it over CAN using the protocol in
- * motor_control_apm32/common/ota_protocol.h.
+ * OTA reboots the target into its CAN bootloader, which writes the app region.
+ * OTABL puts the running app into bootloader-receive mode (CONFIG 0xB2), and
+ * the app writes its own 16 KB boot region (the bootloader cannot rewrite
+ * itself). Together they make the entire firmware field-updatable over CAN.
+ * Both use the protocol in motor_control_apm32/common/ota_protocol.h.
  *
  * IMPORTANT: while the XMODEM transfer is active the master must not print
  * JSON/text to the host UART (it would corrupt the binary stream); progress is
@@ -24,6 +27,20 @@
  *        Runs synchronously on the caller's task (the UART RX task).
  */
 bool ota_try_handle_command(const char *line);
+
+/**
+ * @brief If `line` is an "OTABL," command, flash the target's 16 KB BOOTLOADER
+ *        region over CAN (phase B of a combined firmware update) and return
+ *        true; otherwise return false.
+ *
+ * Same XMODEM-1K + CAN flow as ota_try_handle_command(), but the target's
+ * running app writes its own boot region (CONFIG 0xB2) instead of its
+ * bootloader writing the app. Send the BOOTLOADER .bin (linked at 0x08000000).
+ *
+ * DANGER: while the transfer is in flight the node has no valid bootloader; a
+ * power loss bricks it (SWD recovery only). Run only with stable power.
+ */
+bool ota_try_handle_bootloader_command(const char *line);
 
 /**
  * @brief True while an OTA transfer is in progress.

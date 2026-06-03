@@ -162,7 +162,7 @@ Install: `ms-vscode.cpptools`, `ms-vscode.cmake-tools`, `marus25.cortex-debug`.
 | Symptom | Likely cause / fix |
 |---|---|
 | `Error: open failed` on `openocd` | ST‑Link not enumerated. Unplug/replug, check `ioreg -p IOUSB -l \| grep -i stlink` (`system_profiler SPUSBDataType` returns empty on some hosts/dock topologies). |
-| `Failed to init device, timeout` (stm32flash) | The script fell back to UART ISP because it didn't see the ST-Link. UART ISP **cannot work** here — NRST isn't wired to pulse the bootloader. Fix the probe detection / replug the ST-Link; `probe_and_flash.command` now falls back to `ioreg`. |
+| `No SWD debug probe detected` (probe_and_flash) | The probe wasn't enumerated (sandboxed shell, hub topology, or unplugged). `probe_and_flash.command` aborts here — it no longer falls back to UART ISP, which **cannot work** on this board (NRST isn't wired to pulse the ROM bootloader). Replug the ST-Link / check `ioreg -p IOUSB -l \| grep -i stlink`, or flash over CAN (`ota_flash.py`). |
 | `timed out waiting for target halted` / `Error: BUG: can't assert SRST` | NRST not routed — OpenOCD can't reset-halt. Use `probe_and_flash.command` (software reset via AIRCR). The `BUG: can't assert SRST` line itself is benign and OpenOCD still exits 0. |
 | Board silent, `mdw 0x08000000` = `0xffffffff` | Flash page 0 erased → invalid reset vector → instant HardFault (`pc=0xfffffffe`). Just re-flash; a healthy vector table reads `0x20005000 0x08004ae1`. Stored calibration in the last flash page survives. |
 | `wrong device, expected …` | OpenOCD checks IDCODE. The APM32F103 reports the STM32F103 IDCODE; if you see a mismatch on a clone probe, set `CPUTAPID 0x1ba01477` explicitly. |

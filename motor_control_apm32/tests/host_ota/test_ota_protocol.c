@@ -5,7 +5,8 @@
  * master + a RAM-backed flash, so the wire protocol is verified without
  * hardware. Covers: clean transfer + CRC, dropped-frame recovery (NAK +
  * resend), duplicate frames, non-word-aligned image tails, and oversize /
- * bad-CRC rejection.
+ * bad-CRC rejection, and the same state machine driving a 16 KB boot-region
+ * backend (the app-side bootloader self-update path, CONFIG 0xB2).
  *
  * Build & run:  make -C tests/host_ota   (or see the Makefile)
  */
@@ -281,6 +282,37 @@ int main(void)
         /* PING addressed to a different node is ignored. */
         req[1] = 3;
         CHECK(feed(&ctx, req, 2, resp, &jump) == 0, "PING for other node ignored");
+    }
+
+    /* --- 9. Boot-region backend: same state machine, 16 KB capacity --- */
+    /* The app-side bootloader self-update (CONFIG 0xB2, bootloader_update.c)
+     * reuses this exact state machine with app_capacity set to the 16 KB boot
+     * region instead of the app region. Prove a bootloader-sized image lands in
+     * flash and that anything larger than 16 KB is rejected at START. */
+    {
+        const uint32_t boot_cap = 16u * 1024u;
+
+        /* 9a: a bootloader-sized image transfers and matches in flash. */
+        const uint32_t size = 5832; /* ~ the real bootloader image size */
+        static uint8_t img[5832];
+        fill_pattern(img, size);
+        io_init(&io, &flash);
+        io.app_capacity = boot_cap;
+        ota_init(&ctx, &io, 3);
+        CHECK(transfer(&ctx, img, size, -1, -1) == 0, "boot-region transfer (16 KB cap)");
+        CHECK(flash_matches(&flash, img, size), "boot-region flash matches image");
+
+        /* 9b: an image larger than the 16 KB boot region is rejected at START. */
+        uint8_t req[8], resp[8]; int jump;
+        io_init(&io, &flash);
+        io.app_capacity = boot_cap;
+        ota_init(&ctx, &io, 3);
+        uint32_t big = boot_cap + 4;
+        req[0] = OTA_OP_START; req[1] = 3;
+        req[2] = big & 0xFF; req[3] = (big>>8)&0xFF; req[4] = (big>>16)&0xFF; req[5] = (big>>24)&0xFF;
+        uint8_t rl = feed(&ctx, req, 6, resp, &jump);
+        CHECK(rl == 4 && resp[0] == OTA_ST_NAK && resp[2] == OTA_ERR_SIZE,
+              "oversize boot image NAKed at 16 KB cap");
     }
 
     printf("\nota_protocol host tests: %d passed, %d failed\n", g_pass, g_fail);

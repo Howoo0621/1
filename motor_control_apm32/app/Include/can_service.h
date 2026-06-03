@@ -24,10 +24,9 @@ typedef struct
 
 void CanServiceInit(void);
 
-/* Boot-time node-id enumeration: broadcast an ENUM_PROBE and listen windowMs
- * for ENUM_REPLY frames, returning the highest node id heard (0 if none).
- * Used by NodeIdInit() before the steady-state loop starts. */
-uint8_t CanServiceProbeForMaxId(uint16_t windowMs);
+/* Master-driven enumeration is handled inline in CanServicePoll() /
+ * CanServiceReceiveCommand(): the slave answers the master's ENUM_POLL /
+ * ENUM_OFFER / ENUM_ASSIGN frames with ENUM_ACK(id, uid). No boot-time probe. */
 
 void CanServicePoll(void);
 bool CanServiceReceiveCommand(CanCommandFrame_t *cmd);

@@ -36,68 +36,117 @@ static void CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
     (void)CAN_TxMessage(CAN1, &txMsg);
 }
 
-/* If rx is an enumeration probe, reply with this node's id (once provisioned)
- * and report it as consumed so it is not treated as a motor command. */
-static bool CanServiceMaybeAnswerEnumProbe(const CAN_RxMessage_T *rx)
-{
-    uint8_t id;
+/* ---- Master-driven enumeration (slave side) ------------------------------
+ * The slave is passive: the ESP32 master assigns the id. We answer roll-calls
+ * and id offers with ENUM_ACK(id, uid), after a small uid-derived backoff so
+ * concurrent answers from several boards do not collide on the bus. */
 
-    if ((rx->typeID != CAN_TYPEID_STD) || (rx->stdID != CAN_STD_ID_ENUM_PROBE))
+static uint8_t  s_ackPending = 0U;   /* an ENUM_ACK is scheduled               */
+static uint8_t  s_ackId      = 0U;   /* id to report in the pending ACK        */
+static uint32_t s_ackDueMs   = 0U;   /* when the pending ACK is due            */
+static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff */
+
+/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32. */
+static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
+{
+    uint8_t d[5];
+    d[0] = id;
+    d[1] = (uint8_t)(uid & 0xFFU);
+    d[2] = (uint8_t)((uid >> 8) & 0xFFU);
+    d[3] = (uint8_t)((uid >> 16) & 0xFFU);
+    d[4] = (uint8_t)((uid >> 24) & 0xFFU);
+    CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 5U);
+}
+
+/* Schedule an ENUM_ACK for `id` after a backoff, so several boards answering
+ * the same POLL/OFFER stagger their replies instead of colliding on the bus.
+ *
+ * The backoff hashes the FULL chip UID together with a per-schedule counter:
+ *  - using the full UID (not uid % spread) makes two boards whose UID low bits
+ *    happen to match still land on different slots, and
+ *  - mixing in s_ackSeq re-rolls the slot every cycle, so any pair that does
+ *    collide on one cycle separates on a later one — the master then receives
+ *    two distinct ACKs and relocates the duplicate. Without this, two boards
+ *    sharing a fixed slot would collide forever and stay stuck on one id. */
+static void CanServiceScheduleAck(uint8_t id)
+{
+    uint32_t h = NodeIdGetUid() ^ (s_ackSeq * 2654435761U);
+    h ^= h >> 15;
+    h *= 2246822519U;
+    h ^= h >> 13;
+    s_ackSeq++;
+
+    s_ackPending = 1U;
+    s_ackId      = id;
+    s_ackDueMs   = SystemTickGetMs() + (h % NODE_ID_ENUM_ACK_SPREAD_MS);
+}
+
+/* Emit the scheduled ENUM_ACK once its backoff elapses. Polled from the main
+ * loop via CanServicePoll(). */
+static void CanServiceServiceAck(void)
+{
+    if ((s_ackPending != 0U) &&
+        ((int32_t)(SystemTickGetMs() - s_ackDueMs) >= 0))
+    {
+        s_ackPending = 0U;
+        CanServiceSendEnumAck(s_ackId, NodeIdGetUid());
+    }
+}
+
+/* Handle a master enumeration frame. Returns true if the frame was an enum
+ * frame (consumed, not a motor command). */
+static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
+{
+    if (rx->typeID != CAN_TYPEID_STD)
     {
         return false;
     }
 
-    id = NodeIdGet();
-    if ((id >= NODE_ID_MIN) && (id <= NODE_ID_MAX))
+    /* Roll-call: a provisioned node answers with its id + uid. */
+    if (rx->stdID == CAN_STD_ID_ENUM_POLL)
     {
-        uint8_t reply[1];
-        reply[0] = id;
-        CanSendFrame(CAN_STD_ID_ENUM_REPLY, reply, 1U);
-    }
-    return true;
-}
-
-uint8_t CanServiceProbeForMaxId(uint16_t windowMs)
-{
-    uint8_t probe[1];
-    uint8_t maxId = 0U;
-    uint32_t start;
-    uint32_t lastProbe;
-
-    probe[0] = CAN_ENUM_PROBE_MARKER;
-    CanSendFrame(CAN_STD_ID_ENUM_PROBE, probe, 1U);
-
-    start = SystemTickGetMs();
-    lastProbe = start;
-
-    while ((SystemTickGetMs() - start) < (uint32_t)windowMs)
-    {
-        uint32_t now = SystemTickGetMs();
-
-        /* Re-send periodically so a single dropped frame does not leave us
-         * deaf to an upstream node that would otherwise have replied. */
-        if ((now - lastProbe) >= NODE_ID_ENUM_PROBE_RESEND_MS)
+        uint8_t myId = NodeIdGet();
+        if ((myId >= NODE_ID_MIN) && (myId <= NODE_ID_MAX))
         {
-            CanSendFrame(CAN_STD_ID_ENUM_PROBE, probe, 1U);
-            lastProbe = now;
+            CanServiceScheduleAck(myId);
         }
+        return true;
+    }
 
-        if (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0MP) != RESET)
+    /* Offer: an UNSET node tentatively takes the offered id and acks. The
+     * master confirms it, or relocates it later via ASSIGN on a collision. */
+    if (rx->stdID == CAN_STD_ID_ENUM_OFFER)
+    {
+        uint8_t offered = (rx->dataLengthCode >= 1U) ? rx->data[0] : NODE_ID_UNSET;
+        if ((NodeIdGet() == NODE_ID_UNSET) &&
+            (offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
         {
-            CAN_RxMessage_T rx;
-            CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rx);
-            CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
+            NodeIdSet(offered);
+            CanServiceScheduleAck(offered);
+        }
+        return true;
+    }
 
-            if ((rx.typeID == CAN_TYPEID_STD) && (rx.stdID == CAN_STD_ID_ENUM_REPLY) &&
-                (rx.dataLengthCode >= 1U) && (rx.data[0] <= NODE_ID_MAX) &&
-                (rx.data[0] > maxId))
+    /* Assign: the master relocates a specific board (collision resolution).
+     * Adopt the new id only if the frame targets our uid. */
+    if (rx->stdID == CAN_STD_ID_ENUM_ASSIGN)
+    {
+        if (rx->dataLengthCode >= 5U)
+        {
+            uint8_t  newId  = rx->data[0];
+            uint32_t target = (uint32_t)rx->data[1] | ((uint32_t)rx->data[2] << 8) |
+                              ((uint32_t)rx->data[3] << 16) | ((uint32_t)rx->data[4] << 24);
+            if ((target == NodeIdGetUid()) &&
+                (newId >= NODE_ID_MIN) && (newId <= NODE_ID_MAX))
             {
-                maxId = rx.data[0];
+                NodeIdSet(newId);
+                CanServiceScheduleAck(newId);
             }
         }
+        return true;
     }
 
-    return maxId;
+    return false;
 }
 
 static void CanPackAngleX100(float angle, uint8_t *out)
@@ -173,9 +222,9 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
         CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
     }
 
-    /* A directly-read frame may be an enumeration probe (buffered frames are
-     * never probes — CanServicePoll() already answered those). */
-    if (CanServiceMaybeAnswerEnumProbe(&rxMsg))
+    /* A directly-read frame may be a master enumeration frame (buffered frames
+     * are never these — CanServicePoll() already handled those). */
+    if (CanServiceHandleEnum(&rxMsg))
     {
         return false;
     }
@@ -244,6 +293,13 @@ void CanServiceSendFeedback(const motor_ctrl_t *ctrl, uint8_t baseMode, uint8_t 
     uint16_t posRaw;
     int16_t actualPwm = 0;
 
+    /* An unprovisioned node has no id yet — stay off the feedback ids until the
+     * master has assigned one (otherwise we would transmit on id 0). */
+    if (NodeIdGet() == NODE_ID_UNSET)
+    {
+        return;
+    }
+
     if (ctrl != NULL)
     {
         actualPwm = ctrl->actual_pwm;
@@ -305,14 +361,17 @@ void CanServiceSendCalibrationResult(uint8_t ok, float reverseRaw, float forward
 
 void CanServicePoll(void)
 {
+    /* Emit a due ENUM_ACK (uid-backoff after a POLL/OFFER/ASSIGN). */
+    CanServiceServiceAck();
+
     if ((s_hasPendingRx == 0U) && (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0MP) != RESET))
     {
         CAN_RxMessage_T rx;
         CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rx);
         CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
 
-        /* Answer enumeration probes inline; buffer everything else. */
-        if (!CanServiceMaybeAnswerEnumProbe(&rx))
+        /* Handle master enumeration frames inline; buffer everything else. */
+        if (!CanServiceHandleEnum(&rx))
         {
             s_pendingRx = rx;
             s_hasPendingRx = 1U;
