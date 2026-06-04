@@ -5,6 +5,11 @@
 #include "apm32f10x_rcm.h"
 #include "apm32f10x_tmr.h"
 #include "apm32f10x_can.h"
+#include "ota_protocol.h"
+
+/* 16-bit id-list filter entry for a standard-frame CAN id: STID[10:0] sits in
+ * bits [15:5]; RTR/IDE/EXID bits stay 0 (data frame, standard id). */
+#define CAN_FILTER16_STD(id)  ((uint16_t)((uint16_t)(id) << 5))
 
 static uint16_t s_pwmArr = 0;
 
@@ -67,15 +72,28 @@ void BoardCanInit(void)
     canCfg.prescaler = 45U;
     CAN_Config(CAN1, &canCfg);
 
+    /* Accept only master-originated frames. The bus also carries every other
+     * slave's feedback/event/ENUM_ACK traffic; with an accept-all filter a
+     * broadcast burst (e.g. ESTOP + CONFIG-CALIBRATE behind an enum POLL)
+     * plus the peers' replies overflows the 3-deep RX FIFO and drops the
+     * command on some nodes. 16-bit id-list mode: four exact ids per bank
+     * (FBANK1 = maskIdLow:idLow, FBANK2 = maskIdHigh:idHigh). */
     filterCfg.filterNumber = 0U;
-    filterCfg.filterMode = CAN_FILTER_MODE_IDMASK;
-    filterCfg.filterScale = CAN_FILTER_SCALE_32BIT;
+    filterCfg.filterMode = CAN_FILTER_MODE_IDLIST;
+    filterCfg.filterScale = CAN_FILTER_SCALE_16BIT;
     filterCfg.filterFIFO = CAN_FILTER_FIFO_0;
-    filterCfg.filterIdHigh = 0x0000;
-    filterCfg.filterIdLow = 0x0000;
-    filterCfg.filterMaskIdHigh = 0x0000;
-    filterCfg.filterMaskIdLow = 0x0000;
+    filterCfg.filterIdLow = CAN_FILTER16_STD(MASTER_CAN_ID);
+    filterCfg.filterMaskIdLow = CAN_FILTER16_STD(OTA_CAN_ID_REQ);
+    filterCfg.filterIdHigh = CAN_FILTER16_STD(CAN_STD_ID_ENUM_OFFER);
+    filterCfg.filterMaskIdHigh = CAN_FILTER16_STD(CAN_STD_ID_ENUM_ASSIGN);
     filterCfg.filterActivation = ENABLE;
+    CAN_ConfigFilter(CAN1, &filterCfg);
+
+    filterCfg.filterNumber = 1U;
+    filterCfg.filterIdLow = CAN_FILTER16_STD(CAN_STD_ID_ENUM_POLL);
+    filterCfg.filterMaskIdLow = CAN_FILTER16_STD(CAN_STD_ID_ENUM_POLL);
+    filterCfg.filterIdHigh = CAN_FILTER16_STD(CAN_STD_ID_ENUM_POLL);
+    filterCfg.filterMaskIdHigh = CAN_FILTER16_STD(CAN_STD_ID_ENUM_POLL);
     CAN_ConfigFilter(CAN1, &filterCfg);
 }
 

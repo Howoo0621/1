@@ -74,6 +74,17 @@ uint8_t enum_manager_assigned_count(void)
     return enum_logic_assigned_count(&s_state);
 }
 
+uint8_t enum_manager_present_mask(void)
+{
+    uint8_t mask = 0;
+    for (int id = 1; id <= ENUM_MAX_NODES; id++) {
+        if (s_state.holder_uid[id] != 0) {
+            mask |= (uint8_t)(1U << (id - 1));
+        }
+    }
+    return mask;
+}
+
 void enum_manager_status(char *buf, int buflen)
 {
     int off = snprintf(buf, (size_t)buflen, "ENUM assigned=%u offer=%u:",

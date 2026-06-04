@@ -544,6 +544,12 @@ ProcessCanCommand(const CanCommandFrame_t *cmd)
         case CAN_CMD_ESTOP:
             DebugUartSendString("CAN action=estop");
             DebugUartSendLineEnd();
+            if (s_calibState != CALIB_STATE_IDLE)
+            {
+                DebugUartSendString("Estop interrupted calibration");
+                DebugUartSendLineEnd();
+                CalibrationFail();
+            }
             motor_ctrl_emergency_stop(&s_motor);
             SystemStateSet(SYSTEM_STATE_STOPPED);
             CanServiceSendFeedback(&s_motor, CAN_CMD_ESTOP, s_motor.status_code);

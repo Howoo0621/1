@@ -19,7 +19,12 @@ void hal_uart_init(void)
         .flow_ctrl  = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    uart_driver_install(UART_PORT_NUM, 1024, 0, 0, NULL, 0);
+    /* RX ring must hold at least one full XMODEM-1K packet (1029 bytes) that
+     * the host may retransmit while the OTA bridge is busy forwarding the
+     * previous block over CAN (~1 s) and not draining UART — at 1024 bytes the
+     * driver dropped the packet tail, which is what stalled CAN OTA transfers
+     * ("block 8 wall"). 4 KB gives headroom for a couple of retransmits. */
+    uart_driver_install(UART_PORT_NUM, 4096, 0, 0, NULL, 0);
     uart_param_config(UART_PORT_NUM, &cfg);
 }
 

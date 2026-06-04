@@ -224,7 +224,11 @@ def main():
     ser = serial.Serial()
     ser.port = args.port
     ser.baudrate = args.baud
-    ser.timeout = 1.0
+    # Forwarding one XMODEM-1K block as ~171 stop-and-wait CAN frames at
+    # 50 kbps takes ~0.9-1.1 s, so a 1.0 s ACK timeout races the master and
+    # the spurious retransmits stalled transfers (the "block 8 wall"). Give
+    # the per-block ACK a comfortable margin instead.
+    ser.timeout = 3.0
     ser.dtr = False
     ser.rts = False
     ser.open()

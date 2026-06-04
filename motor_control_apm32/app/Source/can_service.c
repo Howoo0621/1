@@ -199,6 +199,7 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
 {
     CAN_RxMessage_T rxMsg;
     uint8_t targetId;
+    uint8_t budget;
 
     if (cmd == NULL)
     {
@@ -207,36 +208,52 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
 
     cmd->valid = false;
 
-    if (s_hasPendingRx != 0U)
+    /* Drain the FIFO until a command addressed to this node turns up (or the
+     * FIFO is empty). Enum frames are handled inline and frames that are not
+     * for us are skipped — they must NOT abort the drain: the hardware FIFO is
+     * only 3 messages deep, and a back-to-back master burst (e.g. POLL +
+     * ESTOP + CONFIG-CALIBRATE on a BOOT long-press) overflows it when each
+     * unrelated frame ends the read loop for a whole 10 ms control tick. The
+     * budget bounds the worst-case work per call. */
+    for (budget = 8U; budget > 0U; budget--)
     {
-        rxMsg = s_pendingRx;
-        s_hasPendingRx = 0U;
-    }
-    else
-    {
-        if (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0MP) == RESET)
+        if (s_hasPendingRx != 0U)
         {
-            return false;
+            rxMsg = s_pendingRx;
+            s_hasPendingRx = 0U;
         }
-        CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rxMsg);
-        CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
-    }
+        else
+        {
+            if (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0MP) == RESET)
+            {
+                return false;
+            }
+            CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rxMsg);
+            CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
+        }
 
-    /* A directly-read frame may be a master enumeration frame (buffered frames
-     * are never these — CanServicePoll() already handled those). */
-    if (CanServiceHandleEnum(&rxMsg))
-    {
-        return false;
-    }
+        /* A directly-read frame may be a master enumeration frame (buffered
+         * frames are never these — CanServicePoll() already handled those). */
+        if (CanServiceHandleEnum(&rxMsg))
+        {
+            continue;
+        }
 
-    if ((rxMsg.typeID != CAN_TYPEID_STD) || (rxMsg.stdID != MASTER_CAN_ID) ||
-        (rxMsg.dataLengthCode < 2U))
-    {
-        return false;
-    }
+        if ((rxMsg.typeID != CAN_TYPEID_STD) || (rxMsg.stdID != MASTER_CAN_ID) ||
+            (rxMsg.dataLengthCode < 2U))
+        {
+            continue;
+        }
 
-    targetId = rxMsg.data[1];
-    if ((targetId != NodeIdGet()) && (targetId != BROADCAST_ID))
+        targetId = rxMsg.data[1];
+        if ((targetId != NodeIdGet()) && (targetId != BROADCAST_ID))
+        {
+            continue;
+        }
+
+        break;
+    }
+    if (budget == 0U)
     {
         return false;
     }

@@ -158,6 +158,13 @@ static void gateway_request_calibration_broadcast(void)
     }
     gateway_emit_calibration_started_all();
 
+    /* Give the slaves a beat between the ESTOP and the CALIBRATE broadcast:
+     * their bxCAN RX FIFO is only 3 frames deep and is drained from a 10 ms
+     * control loop, and the ESTOP triggers an immediate feedback frame from
+     * every node. Sending the CALIBRATE back-to-back risks it being dropped
+     * on FIFO overflow, leaving some boards uncalibrated. */
+    hal_delay_ms(30);
+
     uint8_t data[8] = {0};
     data[0] = 0x02;
     data[1] = 0x00;
@@ -372,8 +379,13 @@ void gateway_can_rx_handler(void)
 {
     gateway_process_pending_calibration();
 
-    /* Drive the master-driven node-id enumeration (POLL/OFFER/ASSIGN cycle). */
-    enum_manager_tick(hal_system_get_tick_ms());
+    /* Drive the master-driven node-id enumeration (POLL/OFFER/ASSIGN cycle).
+     * Held off while a calibration is in flight so POLL/OFFER frames and the
+     * slaves' ENUM_ACK replies don't compete with the calibration traffic on
+     * the slaves' shallow RX FIFOs. */
+    if (!s_calibration_active && !s_calibration_pending) {
+        enum_manager_tick(hal_system_get_tick_ms());
+    }
 
     /** Received CAN frame ID. */
     uint32_t id;
@@ -471,8 +483,13 @@ void gateway_can_rx_handler(void)
                 }
                 if (motor_id >= 1 && motor_id <= MOTOR_TOTAL_COUNT) {
                     s_calibration_finished_mask |= (uint8_t)(1U << (motor_id - 1U));
-                    if ((s_calibration_finished_mask & ((1U << MOTOR_TOTAL_COUNT) - 1U)) ==
-                        ((1U << MOTOR_TOTAL_COUNT) - 1U)) {
+                    /* Complete when every ENUMERATED board has reported — not a
+                     * hard-coded all-6 mask, so partial racks (any number of
+                     * boards on the bus) finish cleanly instead of riding the
+                     * 30 s timeout. */
+                    uint8_t present = enum_manager_present_mask();
+                    if (present != 0 &&
+                        (s_calibration_finished_mask & present) == present) {
                         s_calibration_pending = false;
                         s_calibration_active = false;
                         ble_message_send("{\"motor\":\"DC\", \"status\":\"calibration_complete\", "

@@ -29,6 +29,10 @@ void enum_manager_on_ack(uint8_t id, uint32_t uid);
 /** Number of ids currently assigned to a present board (0..6). */
 uint8_t enum_manager_assigned_count(void);
 
+/** Bitmask of currently assigned ids: bit (id-1) set for each present board.
+ *  0 when no board has enumerated yet. */
+uint8_t enum_manager_present_mask(void);
+
 /** Write a one-line "ENUM assigned=N: 1=<uid> 2=<uid> ..." summary into buf,
  *  for diagnostics. Shows exactly which chip UID holds each id. */
 void enum_manager_status(char *buf, int buflen);
