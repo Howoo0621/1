@@ -1,0 +1,8 @@
+# Python deps for everything under tests/ that is python-based:
+#   pytest + pyserial  - python/hil_motor, python/hil_master (HIL suites)
+#   bleak              - python/ble_test.py (interactive BLE client)
+#   pyserial+websockets- web/web_gateway.py (serial<->websocket bridge)
+pytest>=7
+pyserial>=3.5
+bleak>=0.21
+websockets>=12

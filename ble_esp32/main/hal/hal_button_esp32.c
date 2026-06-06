@@ -4,8 +4,9 @@
 
 /** @brief Mapping table from button index to GPIO number. */
 static const gpio_num_t s_button_gpio[HAL_BUTTON_COUNT] = {
-    (gpio_num_t)BUTTON1_PIN,
-    (gpio_num_t)BUTTON2_PIN,
+    [HAL_BUTTON_INDEX_BUT1] = (gpio_num_t)BUTTON1_PIN,
+    [HAL_BUTTON_INDEX_BUT2] = (gpio_num_t)BUTTON2_PIN,
+    [HAL_BUTTON_INDEX_BOOT] = (gpio_num_t)BUTTON_BOOT_PIN,
 };
 
 /**

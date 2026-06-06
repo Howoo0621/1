@@ -19,6 +19,7 @@
 
 #include "config_mgr.h"
 #include "gateway.h"
+#include "enum_manager.h"
 #include "indicator.h"
 #include "ble_message.h"
 #include "buttons.h"
@@ -167,6 +168,13 @@ static void diagnostics_task(void *arg)
         /* --- CAN --- (state + error counters + TX/RX traffic counters) */
         hal_can_log_status();
 
+        /* --- Node-id enumeration --- (which chip UID holds each id) */
+        {
+            char ebuf[160];
+            enum_manager_status(ebuf, sizeof(ebuf));
+            ESP_LOGI(TAG, "%s", ebuf);
+        }
+
         vTaskDelay(period);
     }
 }
@@ -235,13 +243,30 @@ void app_main(void)
 
         indicator_tick();
 
-        /* Poll buttons: button 1 switches strip 1's pattern, button 2 switches strip 2's pattern. */
+        /* Poll buttons: button 1 switches strip 1's pattern, button 2 switches
+         * strip 2's pattern, and a long press of the BOOT button starts a
+         * bus-wide motor calibration. */
         uint32_t btn_events = buttons_poll();
         if (btn_events & BUTTON1_EVENT_BIT) {
             lightshow_next_pattern(0);
         }
         if (btn_events & BUTTON2_EVENT_BIT) {
             lightshow_next_pattern(1);
+        }
+        if (btn_events & BUTTON_BOOT_LONG_EVENT_BIT) {
+            ESP_LOGI(TAG, "BOOT long-press: starting bus-wide calibration");
+            gateway_start_calibration();
+        }
+
+        /* Flash the onboard status LED (amber) for as long as a calibration is
+         * in progress, then stop and clear it once every board has reported or
+         * the calibration times out. Edge-triggered so the blink keeps its own
+         * cadence rather than restarting every loop. */
+        bool calibrating = gateway_is_calibrating();
+        if (calibrating && !indicator_is_blinking()) {
+            indicator_set_blinking(150, 80, 0, 25);   /* ~2 Hz at 10 ms/tick */
+        } else if (!calibrating && indicator_is_blinking()) {
+            indicator_stop_blinking();
         }
 
         /* Advance the lighting-effect animation of both external LED strips. */

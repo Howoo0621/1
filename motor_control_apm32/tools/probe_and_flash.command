@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Double-clickable helper for macOS. Auto-detects connected debug probe and
-# flashes the APM32F103CB firmware. Falls back to UART ISP via stm32flash if
-# no SWD probe is enumerated.
+# Double-clickable helper for macOS. Auto-detects a connected SWD debug probe
+# and flashes the APM32F103CB firmware over it.
 #
-# Hardware paths handled:
+# SWD probes handled (NRST is not routed on this board, so the flash drives an
+# AIRCR software reset instead of SRST — see flash_via_openocd):
 #   1. ST-Link V2/V3            → openocd -f interface/stlink.cfg
 #   2. WCH-Link / WCH-LinkE     → openocd -f interface/wlink.cfg
 #   3. CMSIS-DAP / DAPLink      → openocd -f interface/cmsis-dap.cfg
-#   4. WCH USB-UART + BOOT0=1   → stm32flash /dev/cu.wchusbserial*
+#   4. J-Link / SEGGER          → openocd -f interface/jlink.cfg
+#
+# UART ISP (stm32flash) is intentionally NOT supported: NRST isn't wired to the
+# SWD header, so the chip can't be pulsed into the ROM bootloader. Use an SWD
+# probe, or flash over CAN once the bootloader is installed (see ota_flash.py).
 
 set -euo pipefail
 
@@ -17,8 +21,6 @@ cd "$APM32_DIR"
 
 BUILD_DIR="app/build-gcc"
 ELF="$BUILD_DIR/motor_control_apm32.elf"
-HEX="$BUILD_DIR/motor_control_apm32.hex"
-BIN="$BUILD_DIR/motor_control_apm32.bin"
 
 bold()   { printf "\033[1m%s\033[0m\n" "$*"; }
 green()  { printf "\033[32m%s\033[0m\n" "$*"; }
@@ -52,7 +54,7 @@ Install via conda (recommended):
 …or via Homebrew:
     brew tap osx-cross/arm
     brew install --cask gcc-arm-embedded
-    brew install openocd cmake ninja stm32flash
+    brew install openocd cmake ninja
 HOWTO
     pause_and_exit 1
 fi
@@ -79,7 +81,7 @@ bold "[3/5] Detecting debug probe"
 # `system_profiler SPUSBDataType` returns empty on some hosts (sandboxed
 # shells, certain dock/hub topologies). Fall back to `ioreg`, which reliably
 # enumerates USB devices, so a connected ST-Link isn't missed (which would
-# wrongly drop us to UART ISP).
+# otherwise abort the flash with "no SWD probe detected").
 USB_DUMP="$(system_profiler SPUSBDataType 2>/dev/null || true)"
 if [ -z "$(printf '%s' "$USB_DUMP" | tr -d '[:space:]')" ]; then
     USB_DUMP="$(ioreg -p IOUSB -l 2>/dev/null || true)"
@@ -96,20 +98,17 @@ elif grep -qiE "J-?Link|SEGGER" <<<"$USB_DUMP"; then
     PROBE="jlink"
 fi
 
+# Only used to suggest a serial monitor at the end (step 5); not a flash path.
 UART_PORT="$(/bin/ls /dev/cu.wchusbserial* 2>/dev/null | head -1 || true)"
 
-if [ -n "$PROBE" ]; then
-    green "  Probe detected: $PROBE"
-else
-    yellow "  No SWD debug probe detected."
-    if [ -n "$UART_PORT" ]; then
-        yellow "  USB-UART available at: $UART_PORT"
-        yellow "  Falling back to UART ISP flashing (requires BOOT0=1 + NRST pulse on the APM32)."
-    else
-        red "  No probe and no UART present. Aborting."
-        pause_and_exit 1
-    fi
+if [ -z "$PROBE" ]; then
+    red "  No SWD debug probe detected (ST-Link / WCH-Link / CMSIS-DAP / J-Link)."
+    red "  UART ISP is not usable here (NRST isn't wired to pulse the ROM bootloader)."
+    red "  Connect an SWD probe, or flash over CAN once the bootloader is installed"
+    red "  (motor_control_apm32/tools/ota_flash.py)."
+    pause_and_exit 1
 fi
+green "  Probe detected: $PROBE"
 
 # ---- 4. Flash --------------------------------------------------------------
 bold "[4/5] Flashing"
@@ -142,26 +141,11 @@ flash_via_openocd() {
                 -c "shutdown"
 }
 
-flash_via_stm32flash() {
-    local port="$1"
-    if ! command -v stm32flash >/dev/null 2>&1; then
-        red "stm32flash not installed. Run:  brew install stm32flash"
-        pause_and_exit 1
-    fi
-    yellow "  Pull BOOT0 HIGH and pulse NRST low on the APM32 board, then return here."
-    yellow "  Press return when ready…"
-    read -r _
-    stm32flash -b 115200 "$port"                              # probe
-    stm32flash -b 115200 -w "$HEX" -v -g 0x08000000 "$port"   # write + verify + go
-    yellow "  Set BOOT0 back to LOW and pulse NRST to run the firmware."
-}
-
-case "${PROBE:-uart}" in
+case "$PROBE" in
     stlink)     flash_via_openocd stlink ;;
     wlink)      flash_via_openocd wlink ;;
     cmsis-dap)  flash_via_openocd cmsis-dap ;;
     jlink)      flash_via_openocd jlink ;;
-    uart)       flash_via_stm32flash "$UART_PORT" ;;
 esac
 
 green "  Flash complete."

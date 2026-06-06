@@ -44,6 +44,7 @@ set(STARTUP_FILE   "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Device/Geehy/APM32F10x
 set(HSE_VALUE      "8000000U" CACHE STRING "External oscillator frequency in Hz")
 
 option(BUILD_TEST_FIRMWARE "Compile the UART1 debug shell for HIL testing" OFF)
+option(MT6701_DIAG "Build the MT6701 bring-up diagnostic (replaces the control loop)" OFF)
 
 if(NOT EXISTS "${LINKER_SCRIPT}")
     message(FATAL_ERROR "Linker script not found: ${LINKER_SCRIPT}")
@@ -58,10 +59,16 @@ endif()
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.c")
 file(GLOB SPL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Libraries/APM32F10x_StdPeriphDriver/src/*.c")
 
+# Shared OTA receive state machine. Used by the app only behind the bootloader
+# (bootloader_update.c, CONFIG 0xB2 → flash the boot region); --gc-sections
+# drops it from a standalone WITH_BOOTLOADER=OFF image where nothing calls it.
+set(COMMON_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../common/ota_protocol.c")
+
 set(ELF_TARGET ${PROJECT_NAME}.elf)
 
 add_executable(${ELF_TARGET}
     ${APP_SOURCES}
+    ${COMMON_SOURCES}
     ${SPL_SOURCES}
     ${STARTUP_FILE}
 )
@@ -80,6 +87,7 @@ target_compile_definitions(${ELF_TARGET} PRIVATE
     HSE_VALUE=${HSE_VALUE}
     $<$<BOOL:${BUILD_TEST_FIRMWARE}>:TEST_BUILD>
     $<$<BOOL:${WITH_BOOTLOADER}>:WITH_BOOTLOADER>
+    $<$<BOOL:${MT6701_DIAG}>:MT6701_DIAG>
 )
 
 if(BUILD_TEST_FIRMWARE)

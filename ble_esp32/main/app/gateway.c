@@ -8,6 +8,7 @@
 #include "hal_system.h"
 #include "ble_message.h"
 #include "ota.h"
+#include "enum_manager.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -157,6 +158,13 @@ static void gateway_request_calibration_broadcast(void)
     }
     gateway_emit_calibration_started_all();
 
+    /* Give the slaves a beat between the ESTOP and the CALIBRATE broadcast:
+     * their bxCAN RX FIFO is only 3 frames deep and is drained from a 10 ms
+     * control loop, and the ESTOP triggers an immediate feedback frame from
+     * every node. Sending the CALIBRATE back-to-back risks it being dropped
+     * on FIFO overflow, leaving some boards uncalibrated. */
+    hal_delay_ms(30);
+
     uint8_t data[8] = {0};
     data[0] = 0x02;
     data[1] = 0x00;
@@ -271,6 +279,7 @@ void gateway_init(void)
     for (int i = 0; i < MOTOR_TOTAL_COUNT; i++) {
         gateway_clear_calib_progress((uint8_t)(i + 1));
     }
+    enum_manager_init();
 }
 
 /**
@@ -370,6 +379,14 @@ void gateway_can_rx_handler(void)
 {
     gateway_process_pending_calibration();
 
+    /* Drive the master-driven node-id enumeration (POLL/OFFER/ASSIGN cycle).
+     * Held off while a calibration is in flight so POLL/OFFER frames and the
+     * slaves' ENUM_ACK replies don't compete with the calibration traffic on
+     * the slaves' shallow RX FIFOs. */
+    if (!s_calibration_active && !s_calibration_pending) {
+        enum_manager_tick(hal_system_get_tick_ms());
+    }
+
     /** Received CAN frame ID. */
     uint32_t id;
 
@@ -377,6 +394,14 @@ void gateway_can_rx_handler(void)
     uint8_t  data[8], len;
 
     while (hal_can_receive(&id, data, &len, 0)) {
+        /* ENUM_ACK(id, uid) from a slave answering POLL/OFFER/ASSIGN. */
+        if (id == CAN_STD_ID_ENUM_ACK && len >= 5) {
+            uint32_t uid = (uint32_t)data[1] | ((uint32_t)data[2] << 8) |
+                           ((uint32_t)data[3] << 16) | ((uint32_t)data[4] << 24);
+            enum_manager_on_ack(data[0], uid);
+            continue;
+        }
+
         if (id == MASTER_CAN_ID && len >= 5 && data[0] == 0x02 &&
             data[4] == CAN_CONFIG_CMD_CALIBRATE) {
             if (!s_calibration_active && !s_calibration_pending) {
@@ -458,8 +483,13 @@ void gateway_can_rx_handler(void)
                 }
                 if (motor_id >= 1 && motor_id <= MOTOR_TOTAL_COUNT) {
                     s_calibration_finished_mask |= (uint8_t)(1U << (motor_id - 1U));
-                    if ((s_calibration_finished_mask & ((1U << MOTOR_TOTAL_COUNT) - 1U)) ==
-                        ((1U << MOTOR_TOTAL_COUNT) - 1U)) {
+                    /* Complete when every ENUMERATED board has reported — not a
+                     * hard-coded all-6 mask, so partial racks (any number of
+                     * boards on the bus) finish cleanly instead of riding the
+                     * 30 s timeout. */
+                    uint8_t present = enum_manager_present_mask();
+                    if (present != 0 &&
+                        (s_calibration_finished_mask & present) == present) {
                         s_calibration_pending = false;
                         s_calibration_active = false;
                         ble_message_send("{\"motor\":\"DC\", \"status\":\"calibration_complete\", "
@@ -782,6 +812,16 @@ static void handle_calibration(void)
     gateway_request_calibration_broadcast();
 }
 
+void gateway_start_calibration(void)
+{
+    gateway_request_calibration_broadcast();
+}
+
+bool gateway_is_calibrating(void)
+{
+    return s_calibration_active || s_calibration_pending;
+}
+
 static void handle_query(void)
 {
     /* The gateway itself has no motor/angle sensor, so it only reports its alive status; each slave node reports its angle in its own query response. */
@@ -840,8 +880,12 @@ static void handle_config(const char *line)
  */
 void gateway_process_line(const char *line)
 {
-    /* Firmware-over-CAN update: "OTA,<node>,<size>,<crc32hex>" then an
-     * XMODEM-1K transfer. Runs the whole transfer synchronously here. */
+    /* Firmware-over-CAN update, then an XMODEM-1K transfer; runs synchronously
+     * here. "OTABL," (bootloader region) is matched first because "OTA," is a
+     * prefix of it. */
+    if (ota_try_handle_bootloader_command(line)) {
+        return;
+    }
     if (ota_try_handle_command(line)) {
         return;
     }

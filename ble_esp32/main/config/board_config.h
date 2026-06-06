@@ -57,6 +57,16 @@
 /** @brief Button 2 input GPIO (BUT2, active low, board IO10). */
 #define BUTTON2_PIN         10
 
+/**
+ * @brief BOOT button input GPIO (active low, board IO9).
+ *
+ * This is the ESP32-C3 strapping/BOOT pin: it must be high at reset for a
+ * normal boot, but is free for application use afterwards. It is read as an
+ * ordinary pulled-up input and long-pressed to start a bus-wide motor
+ * calibration (see buttons.c / main.c).
+ */
+#define BUTTON_BOOT_PIN     9
+
 /* ------------------------------------------------------------------ *
  * External WS2812 LED strips (one independent state machine each, RMT TX).
  * ------------------------------------------------------------------ */

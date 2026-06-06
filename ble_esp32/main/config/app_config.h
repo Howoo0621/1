@@ -147,3 +147,15 @@
 
 /** @brief Base CAN id of the motor nodes; motor N (1..MOTOR_TOTAL_COUNT) uses CAN id CAN_MOTOR_ID_BASE + N. */
 #define CAN_MOTOR_ID_BASE       0x100u
+
+/* ---- Master-driven node-id enumeration (must match the APM32 slave) -------
+ * The master assigns each slave its id. ENUM_POLL roll-calls; provisioned
+ * slaves answer ENUM_ACK(id, uid). ENUM_OFFER(id) lets an unprovisioned slave
+ * take that id; ENUM_ASSIGN(id, target_uid) relocates a specific slave to
+ * resolve a duplicate claim. UID is the slave's 32-bit chip id, so the master
+ * can tell boards apart and address one specifically. Clear of the motor
+ * protocol (0x000/0x001-0x0NN/0x100+id) and the OTA bootloader (0x7DD/0x7DE). */
+#define CAN_STD_ID_ENUM_OFFER   0x7E0u   /* master -> bus: data[0]=offered id        */
+#define CAN_STD_ID_ENUM_ACK     0x7E1u   /* slave  -> master: [0]=id [1..4]=uid32    */
+#define CAN_STD_ID_ENUM_ASSIGN  0x7E2u   /* master -> bus: [0]=id [1..4]=target uid32 */
+#define CAN_STD_ID_ENUM_POLL    0x7E3u   /* master -> bus: roll-call (no payload)     */

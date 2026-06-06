@@ -15,11 +15,9 @@ the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 | `motor_control_apm32/bootloader/` | 16 KB CAN bootloader for firmware-over-CAN updates. |
 | `motor_control_apm32/common/` | Shared, HAL-independent OTA protocol (bootloader + host tests). |
 | `motor_control_apm32/cmake/`, `motor_control_apm32/openocd/`, `motor_control_apm32/tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
-| `motor_control_apm32/tests/hil/`, `motor_control_apm32/tests/host_ota/` | APM32 hardware-in-the-loop pytest suite (drives the UART debug shell) and the host-side OTA protocol unit tests. |
 | `motor_control_apm32/docs/` | [`DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md) (toolchain setup), [`TESTING.md`](motor_control_apm32/docs/TESTING.md) (HIL guide), [`FIRMWARE_OVER_CAN.md`](motor_control_apm32/docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook). |
 | `ble_esp32/` | ESP32-C3 master / gateway firmware. |
-| `tests/hil_master/` | Hardware-in-the-loop tests for the ESP32 master. |
-| `TestTool/` | Web BLE test page. |
+| `tests/` | **All tests**, grouped by platform — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `python/` (HIL pytest suites + BLE CLI), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
 | `交接规格书.md` | Handover specification (Chinese). |
 
 ## Hardware (APM32F103CB node)
@@ -123,9 +121,9 @@ cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-test \
       -DBUILD_TEST_FIRMWARE=ON
 cmake --build motor_control_apm32/app/build-test
 
-cd motor_control_apm32/tests/hil
-APM32_PORT=/dev/cu.wchusbserial* pytest -m "smoke or can or motion"   # motion moves the motor
-pytest -s -m manual                                                   # interactive stall test
+cd tests/python/hil_motor
+APM32_PORT=/dev/cu.wchusbserial* pytest . -m "smoke or can or motion" # motion moves the motor
+pytest . -s -m manual                                                 # interactive stall test
 ```
 
 ## Notes

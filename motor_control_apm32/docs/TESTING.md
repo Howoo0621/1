@@ -39,14 +39,14 @@ so you can't accidentally flash the test image to a shipping unit.
 
 ```bash
 conda activate apm32-dev
-pip install -r motor_control_apm32/tests/hil/requirements.txt
-cd motor_control_apm32/tests/hil
+pip install -r tests/requirements.txt
+cd tests/python/hil_motor
 
 # Smoke + CAN dispatch + motion (rotor free):
-pytest -m "smoke or can or motion"
+pytest . -m "smoke or can or motion"
 
 # Stall test (interactive — hold the rotor when prompted):
-pytest -s -m manual
+pytest . -s -m manual
 
 # Everything:
 pytest -s

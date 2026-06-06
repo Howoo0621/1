@@ -11,6 +11,8 @@ idf_component_register(
         "hal/hal_ble_esp32.c"
         "app/config_mgr.c"
         "app/gateway.c"
+        "app/enum_logic.c"
+        "app/enum_manager.c"
         "app/ota.c"
         "app/height_map.c"
         "app/indicator.c"
@@ -28,6 +30,7 @@ idf_component_register(
         driver               # legacy TWAI (driver/twai.h)
         esp_driver_gpio      # driver/gpio.h  (hal_button)
         esp_driver_uart      # driver/uart.h  (hal_uart)
+        esp_hw_support       # esp_random.h   (enum collision tiebreak)
         nvs_flash
         bt
 )
