@@ -1,6 +1,6 @@
 /*
  * sensor_error.c — hardware-independent MT6701 sensor-error decision logic.
- * See sensor_error.h. Kept free of MCU/CAN headers so tests/host_sensor/ can
+ * See sensor_error.h. Kept free of MCU/CAN headers so tests/host/motor/ can
  * compile and drive it natively.
  */
 #include "sensor_error.h"

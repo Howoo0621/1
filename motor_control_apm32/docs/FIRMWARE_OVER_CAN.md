@@ -10,7 +10,7 @@ to use it.
 > The document below is the architecture/protocol reference behind it.
 
 > **Status / testing:** the protocol state machine is covered by host unit tests
-> (`motor_control_apm32/tests/host_ota`, 19/19 — including a 16 KB boot-region
+> (`tests/host/motor`, 19/19 — including a 16 KB boot-region
 > backend). The bootloader and the relinked application **build and fit**
 > (bootloader 5.7 KB / 16 KB; app 18 KB / 111 KB). The **app-region** CAN update
 > (phase A) has been hardware-validated on all 6 nodes. The **bootloader update
@@ -43,7 +43,7 @@ Single source of truth: `motor_control_apm32/common/ota_layout.h`.
 | Master bridge | `ble_esp32/main/app/ota.c` | XMODEM-1K over UART → CAN OTA frames |
 | Host tool | `motor_control_apm32/tools/ota_flash.py` | sends the header + XMODEM-1K image to the master |
 | Combined SWD flash | `motor_control_apm32/tools/flash_bootloader_and_app.command` | first-time install of bootloader + app |
-| Host unit tests | `motor_control_apm32/tests/host_ota/` | exercises the protocol in software |
+| Host unit tests | `tests/host/motor/` | exercises the protocol in software |
 
 ## Boot decision
 

@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分布式多轴控制面板</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Archivo:wght@400;500;600;700&display=swap">
+    <style>
+        /* ===== On-inspired: engineered Swiss minimalism (matches puttreal-market-intel) ===== */
+        :root {
+            --bg-color: #F2F1EC; --panel-bg: #FFFFFF; --text-color: #0A0A0A;
+            --paper2: #EAE8E1; --dim: #9A9A93;
+            --primary: #0A0A0A; --success: #1E7A44; --danger: #FF4D00;
+            --warning: #FF4D00; --info: #6E6E68; --border: #D8D6CD; --disabled: #9A9A93;
+            --grot: "Space Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+            --arch: "Archivo", "Helvetica Neue", Arial, sans-serif;
+        }
+        body { font-family: var(--arch); background-color: var(--bg-color); color: var(--text-color); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+        .container { width: 100%; max-width: 1200px; }
+        h1 { font-family: var(--grot); font-weight: 600; font-size: clamp(24px, 4vw, 40px); letter-spacing: -.02em; line-height: 1.04; text-align: left; color: var(--text-color); margin: 8px 0 24px; padding-bottom: 18px; border-bottom: 1.5px solid var(--text-color); }
+        h1::before { content: ""; display: block; width: 18px; height: 2px; background: var(--danger); margin-bottom: 14px; }
+        .panel { background-color: var(--panel-bg); border: 1px solid var(--border); border-radius: 0; padding: 24px; margin-bottom: 18px; }
+        h3 { font-family: var(--grot); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--text-color); font-weight: 600; margin: 0 0 18px; border-bottom: 1px solid var(--border); padding-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+        h3::before { content: ""; width: 14px; height: 2px; background: var(--danger); flex: none; }
+
+        .header-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px; }
+        .connection-group { display: flex; align-items: center; gap: 15px; background-color: var(--bg-color); padding: 10px 15px; border-radius: 0; border: 1px solid var(--border); }
+
+        button { font-family: var(--grot); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; padding: 10px 20px; border: 1px solid var(--text-color); border-radius: 0; background: var(--panel-bg); color: var(--text-color); cursor: pointer; transition: .14s; }
+        button:hover:not(:disabled) { background: var(--text-color); color: var(--bg-color); }
+        button:disabled { background-color: var(--paper2); border-color: var(--border); color: var(--dim); cursor: not-allowed; }
+
+        .btn-connect { background-color: var(--text-color); color: var(--bg-color); padding: 9px 15px; }
+        .btn-disconnect { background-color: var(--panel-bg); color: var(--text-color); padding: 9px 15px; }
+        .btn-estop { background-color: var(--danger); border-color: var(--danger); color: #fff; font-size: 12px; padding: 12px 25px; }
+        .btn-estop:hover:not(:disabled) { background-color: #d63f00; border-color: #d63f00; color: #fff; }
+        .btn-query { background-color: var(--panel-bg); color: var(--text-color); padding: 12px 25px; }
+        .btn-cali { background-color: var(--panel-bg); color: var(--text-color); padding: 12px 25px; }
+        .btn-send { background-color: var(--text-color); color: var(--bg-color); width: 100%; font-size: 12px; }
+        .btn-test { background-color: var(--panel-bg); color: var(--text-color); width: 100%; font-size: 12px; }
+        .btn-config { background-color: var(--panel-bg); color: var(--text-color); height: 100%; padding: 9px 15px; }
+
+        .dashboard { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); margin-top: 20px; }
+        .motor-card { background-color: var(--panel-bg); border: none; border-radius: 0; padding: 15px; text-align: center; position: relative; }
+        .motor-id { font-family: var(--grot); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; font-weight: 600; color: var(--info); margin-bottom: 15px; }
+
+        /* 物理形态可视化 UI */
+        .dial-container { width: 120px; height: 60px; margin: 0 auto 15px auto; position: relative; background: var(--paper2); border-top-left-radius: 60px; border-top-right-radius: 60px; border-bottom: 1.5px solid var(--text-color); }
+        .dial-label-mid { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font-family: var(--grot); font-size: 0.65em; color: var(--dim); }
+        .dial-label-min { position: absolute; bottom: -20px; left: -10px; font-family: var(--grot); font-size: 0.65em; color: var(--dim); }
+        .dial-label-max { position: absolute; bottom: -20px; right: -10px; font-family: var(--grot); font-size: 0.65em; color: var(--dim); }
+        .dial-pointer { width: 3px; height: 55px; background-color: var(--text-color); position: absolute; bottom: 0; left: 58.5px; transform-origin: bottom center; transform: rotate(0deg); transition: transform 0.15s linear; border-radius: 0; }
+        .dial-center { width: 10px; height: 10px; background-color: var(--text-color); border-radius: 50%; position: absolute; bottom: -5px; left: 55px; z-index: 2; }
+
+        .motor-height { font-family: var(--grot); font-size: 1.5em; font-weight: 500; letter-spacing: -.02em; color: var(--text-color); margin: 5px 0; font-variant-numeric: tabular-nums; }
+        .status-badge { display: inline-block; font-family: var(--grot); font-size: 0.72em; letter-spacing: .1em; text-transform: uppercase; font-weight: 500; padding: 4px 8px; border-radius: 0; border: 1px solid var(--border); background-color: transparent; color: var(--info); }
+        .status-arrived { border-color: var(--success); background-color: transparent; color: var(--success); }
+        .status-running { border-color: var(--text-color); background-color: var(--text-color); color: var(--bg-color); }
+        .status-standby { border-color: var(--border); background-color: transparent; color: var(--dim); }
+        .status-calibrating { border-color: var(--danger); background-color: transparent; color: var(--danger); animation: blink 1s infinite; }
+        .status-stalled { border-color: var(--danger); background-color: var(--danger); color: #fff; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+
+        .control-group { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 15px; }
+        .config-group { display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap; }
+        .input-wrap { flex: 1; min-width: 120px; }
+        input { width: 100%; padding: 8px; background-color: var(--panel-bg); border: 1px solid var(--border); color: var(--text-color); border-radius: 0; box-sizing: border-box; margin-top: 5px; font-family: var(--arch); font-variant-numeric: tabular-nums; }
+        input:focus { outline: none; border-color: var(--text-color); }
+        label { font-family: var(--grot); font-size: 0.7em; letter-spacing: .14em; text-transform: uppercase; font-weight: 500; color: var(--info); }
+        .height-hint { display: block; font-size: 0.8em; color: var(--success); margin-top: 4px; font-family: monospace; }
+
+        .logs-container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .log-box { height: 400px; overflow-y: auto; background-color: var(--panel-bg); padding: 12px; font-family: monospace; font-size: 0.85em; border-radius: 0; border: 1px solid var(--border); word-wrap: break-word; white-space: pre-wrap; color: var(--info); }
+        .log-box::-webkit-scrollbar { width: 8px; } .log-box::-webkit-scrollbar-thumb { background: var(--border); }
+        .log-entry { margin: 2px 0; border-bottom: 1px solid var(--paper2); padding-bottom: 2px; word-break: break-all; }
+        .log-entry:last-child { border-bottom: none; }
+        .log-rx { color: var(--success); }
+        .log-tx { color: var(--text-color); }
+        .log-err { color: var(--danger); }
+        .log-warning { color: var(--danger); }
+        .log-heartbeat { color: var(--dim); }
+        .log-clear-btn { background-color: var(--panel-bg); color: var(--info); border-color: var(--border); padding: 5px 10px; font-size: 9px; margin-left: 10px; }
+
+        .memory-panel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); margin-top: 15px; }
+        .memory-slot { background-color: var(--panel-bg); border: none; border-left: 2px solid transparent; border-radius: 0; padding: 15px; cursor: pointer; transition: all 0.15s; }
+        .memory-slot:hover { background-color: var(--paper2); }
+        .memory-slot.active { border-left-color: var(--danger); background-color: var(--bg-color); }
+        .memory-slot-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .memory-slot-title { font-family: var(--grot); font-size: 0.78em; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; color: var(--text-color); }
+        .memory-slot-time { font-family: var(--grot); font-size: 0.72em; color: var(--dim); display: block; margin-top: 5px; }
+        .memory-slot-data { font-size: 0.85em; color: var(--info); line-height: 1.6; font-variant-numeric: tabular-nums; }
+        .memory-slot-empty { text-align: center; color: var(--dim); padding: 20px 0; }
+        .memory-controls { display: flex; gap: 10px; margin-top: 10px; }
+        .btn-save { background-color: var(--panel-bg); color: var(--text-color); width: 100%; }
+        .btn-clear { background-color: var(--panel-bg); color: var(--danger); border-color: var(--danger); font-size: 9px; padding: 4px 8px; }
+        .btn-clear:hover:not(:disabled) { background-color: var(--danger); border-color: var(--danger); color: #fff; }
+
+        .loop-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-top: 15px; padding: 15px; background-color: var(--bg-color); border: 1px solid var(--border); border-radius: 0; }
+        .loop-control-item { display: flex; flex-direction: column; }
+        .btn-loop { background-color: var(--text-color); color: var(--bg-color); }
+        .btn-loop-memory { background-color: var(--panel-bg); color: var(--text-color); }
+        .btn-pause { background-color: var(--panel-bg); color: var(--info); border-color: var(--border); }
+        .btn-stop { background-color: var(--danger); border-color: var(--danger); color: #fff; }
+        .btn-stop:hover:not(:disabled) { background-color: #d63f00; border-color: #d63f00; color: #fff; }
+
+        #calib-toast {
+            display: none; position: fixed; top: 20px; right: 20px; z-index: 9999;
+            max-width: 360px; padding: 14px 18px; border-radius: 0;
+            background: var(--text-color); border: none; border-left: 2px solid var(--danger); color: var(--bg-color);
+            box-shadow: 0 8px 24px rgba(10,10,10,0.18); white-space: pre-wrap;
+            font-size: 0.9em; line-height: 1.5;
+        }
+        #calib-toast.calib-ok { border-left-color: var(--success); }
+        #calib-toast.calib-err { border-left-color: var(--danger); }
+        #calib-toast-title { font-family: var(--grot); font-size: 0.82em; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; margin-bottom: 6px; color: var(--danger); }
+        #calib-toast.calib-ok #calib-toast-title { color: #5FBF85; }
+
+        .calib-panel-hint { font-size: 0.85em; color: var(--dim); margin: 0 0 12px 0; }
+        .calib-table-wrap { overflow-x: auto; border: 1px solid var(--border); }
+        .calib-table { width: 100%; border-collapse: collapse; font-size: 0.88em; }
+        .calib-table th, .calib-table td {
+            border: none; border-bottom: 1px solid var(--border); padding: 9px 11px; text-align: left; vertical-align: top;
+        }
+        .calib-table th { font-family: var(--grot); font-size: 0.72em; letter-spacing: .1em; text-transform: uppercase; background: var(--panel-bg); color: var(--info); font-weight: 600; border-bottom: 1.5px solid var(--text-color); }
+        .calib-table td { background: var(--panel-bg); font-family: Consolas, monospace; line-height: 1.45; font-variant-numeric: tabular-nums; }
+        .calib-table tr:hover td { background: var(--paper2); }
+        .calib-table .col-node { width: 72px; color: var(--text-color); font-weight: bold; }
+        .calib-table .col-status { width: 88px; }
+        .calib-cell-empty { color: var(--dim); }
+        .calib-status-wait { color: var(--dim); }
+        .calib-status-run { color: var(--danger); }
+        .calib-status-done { color: var(--success); }
+        .calib-status-fail { color: var(--danger); font-weight: 700; }
+        .calib-panel-actions { margin-top: 12px; display: flex; gap: 10px; align-items: center; }
+        .btn-calib-clear { background: var(--panel-bg); color: var(--info); border-color: var(--border); padding: 6px 14px; font-size: 9px; }
+    </style>
+</head>
+<body>
+
+<div id="calib-toast"><div id="calib-toast-title"></div><div id="calib-toast-body"></div></div>
+
+<div class="container">
+    <h1>分布式多轴控制面板</h1>
+
+    <div class="panel header-controls">
+        <div class="connection-group">
+            <span id="ws-status" style="color: var(--danger); font-weight: bold; width: 150px;">● 未连接</span>
+            <button id="btn-conn" class="btn-connect" onclick="connectWS()">连接网关</button>
+            <button id="btn-disconn" class="btn-disconnect" onclick="disconnectWS()" disabled>断开</button>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <button id="btn-cali" class="btn-cali" onclick="confirmCalibration()">一键自标定</button>
+            <button class="btn-query" onclick="sendCmd('query')">查询位置 (C)</button>
+            <button class="btn-estop" onclick="sendCmd('estop')">全局急停 (S)</button>
+        </div>
+    </div>
+
+    <div class="panel" id="calib-data-panel">
+        <h3>标定传感器数据（固定面板，不随日志刷新）</h3>
+        <p class="calib-panel-hint">到限记录 MT6701 原始角与计数 (0~16383)；完成后记录两极限行程差，便于建立角度映射。公式：原始角° = 计数 / 16384 × 360</p>
+        <div class="calib-table-wrap">
+            <table class="calib-table">
+                <thead>
+                    <tr>
+                        <th>节点</th>
+                        <th>状态</th>
+                        <th>正转极限</th>
+                        <th>反转极限</th>
+                        <th>行程差</th>
+                        <th>更新时间</th>
+                    </tr>
+                </thead>
+                <tbody id="calib-panel-body">
+                    <script>
+                        for (let i = 1; i <= 6; i++) {
+                            document.write(`
+                                <tr id="calib-row-${i}">
+                                    <td class="col-node">0x0${i}</td>
+                                    <td class="col-status"><span id="calib-${i}-status" class="calib-status-wait">等待</span></td>
+                                    <td id="calib-${i}-fwd" class="calib-cell-empty">—</td>
+                                    <td id="calib-${i}-rev" class="calib-cell-empty">—</td>
+                                    <td id="calib-${i}-span" class="calib-cell-empty">—</td>
+                                    <td id="calib-${i}-time" class="calib-cell-empty">—</td>
+                                </tr>
+                            `);
+                        }
+                    </script>
+                </tbody>
+            </table>
+        </div>
+        <div class="calib-panel-actions">
+            <button type="button" class="btn-calib-clear" onclick="clearCalibPanel()">清空标定记录</button>
+            <span class="calib-panel-hint" style="margin:0">标定开始后自动更新本表，可手动清空</span>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>硬件级安全与调度配置 (NVS ROM)</h3>
+        <div class="config-group">
+            <div class="input-wrap">
+                <label>相邻限幅 (高度值 0~254)</label>
+                <input type="number" id="cfg-diff" value="20" step="1" min="0" max="254">
+            </div>
+            <div class="input-wrap">
+                <label>异步延时 (ms)</label>
+                <input type="number" id="cfg-delay" value="500" step="1">
+            </div>
+            <div class="input-wrap">
+                <label>死区 PWM (%)</label>
+                <input type="number" id="cfg-min-pwm" value="45" step="1" max="100" min="0">
+            </div>
+            <div class="input-wrap">
+                <label>超时保护 (s)</label>
+                <input type="number" id="cfg-timeout" value="6" step="1" min="1">
+            </div>
+            <div class="input-wrap">
+                <label>状态上报率 (s)</label>
+                <input type="number" id="cfg-report" value="1" step="1" min="1">
+            </div>
+            <div class="input-wrap">
+                <label>电机启动间隔 (ms)</label>
+                <input type="number" id="cfg-start-delay" value="1500" step="50" min="0">
+            </div>
+            <div>
+                <button class="btn-config" onclick="sendConfigCmd()">写入固件配置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>实时物理姿态监控</h3>
+        <div class="dashboard">
+            <script>
+                for(let i=1; i<=6; i++) {
+                    document.write(`
+                        <div class="motor-card" id="motor-${i}">
+                            <div class="motor-id">Node: 0x0${i}</div>
+                            <div class="dial-container">
+                                <span class="dial-label-mid">50%</span>
+                                <span class="dial-label-min">0%</span>
+                                <span class="dial-label-max">100%</span>
+                                <div class="dial-pointer" id="pointer-${i}"></div>
+                                <div class="dial-center"></div>
+                            </div>
+                            <div class="motor-height" id="height-${i}">0% (0)</div>
+                            <div class="status-badge status-standby" id="status-${i}">offline</div>
+                        </div>
+                    `);
+                }
+            </script>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>全组/单节点位置控制</h3>
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px;">
+            <div>
+                <label>时间戳 (毫秒, 留空自动生成):</label>
+                <input type="number" id="input-ts" placeholder="例如: 5000 代表时间约束">
+            </div>
+            <div>
+                <label style="color: var(--warning);">单次动态相邻限幅 (高度值 0~254，留空使用ROM默认值):</label>
+                <input type="number" id="input-dyn-limit" placeholder="例: 15 (可选)" min="0" max="254">
+            </div>
+        </div>
+        
+        <div class="control-group">
+            <div><label>ID 1 (%)</label><input type="number" id="m1" value="50" min="-1" max="100" step="0.1" oninput="refreshControlLabels()"><span class="height-hint" id="m1-hint">(127)</span></div>
+            <div><label>ID 2 (%)</label><input type="number" id="m2" value="50" min="-1" max="100" step="0.1" oninput="refreshControlLabels()"><span class="height-hint" id="m2-hint">(127)</span></div>
+            <div><label>ID 3 (%)</label><input type="number" id="m3" value="50" min="-1" max="100" step="0.1" oninput="refreshControlLabels()"><span class="height-hint" id="m3-hint">(127)</span></div>
+            <div><label>ID 4 (%)</label><input type="number" id="m4" value="50" min="-1" max="100" step="0.1" oninput="refreshControlLabels()"><span class="height-hint" id="m4-hint">(127)</span></div>
+            <div><label>ID 5 (%)</label><input type="number" id="m5" value="50" min="-1" max="100" step="0.1" oninput="refreshControlLabels()"><span class="height-hint" id="m5-hint">(127)</span></div>
+            <div><label>ID 6 (%)</label><input type="number" id="m6" value="50" min="-1" max="100" step="0.1" oninput="refreshControlLabels()"><span class="height-hint" id="m6-hint">(127)</span></div>
+        </div>
+        
+        <div style="display: flex; gap: 10px; margin-top: 15px;">
+            <button class="btn-send" onclick="sendGroupCmd()">下发运动指令</button>
+        </div>
+        
+        <h3 style="margin-top: 25px;">高度记忆槽 (点击加载)</h3>
+        <div class="memory-panel">
+            <div class="memory-slot" id="slot-1" onclick="loadMemorySlot(1)">
+                <div class="memory-slot-header">
+                    <span class="memory-slot-title">记忆槽 1</span>
+                    <button class="btn-clear" onclick="event.stopPropagation(); clearMemorySlot(1)">清除</button>
+                </div>
+                <div class="memory-slot-data" id="slot-1-data">
+                    <div class="memory-slot-empty">空</div>
+                </div>
+            </div>
+            <div class="memory-slot" id="slot-2" onclick="loadMemorySlot(2)">
+                <div class="memory-slot-header">
+                    <span class="memory-slot-title">记忆槽 2</span>
+                    <button class="btn-clear" onclick="event.stopPropagation(); clearMemorySlot(2)">清除</button>
+                </div>
+                <div class="memory-slot-data" id="slot-2-data">
+                    <div class="memory-slot-empty">空</div>
+                </div>
+            </div>
+            <div class="memory-slot" id="slot-3" onclick="loadMemorySlot(3)">
+                <div class="memory-slot-header">
+                    <span class="memory-slot-title">记忆槽 3</span>
+                    <button class="btn-clear" onclick="event.stopPropagation(); clearMemorySlot(3)">清除</button>
+                </div>
+                <div class="memory-slot-data" id="slot-3-data">
+                    <div class="memory-slot-empty">空</div>
+                </div>
+            </div>
+        </div>
+        <div class="memory-controls">
+            <button class="btn-save" onclick="saveCurrentHeights()">保存当前高度到记忆槽</button>
+        </div>
+        
+        <h3 style="margin-top: 25px;">循环测试控制</h3>
+        <div class="loop-controls">
+            <div class="loop-control-item">
+                <label>循环次数</label>
+                <input type="number" id="loop-cycles" value="3" min="1" max="100">
+            </div>
+            <div class="loop-control-item">
+                <label>时间间隔 (毫秒)</label>
+                <input type="number" id="loop-interval" value="1000" min="100" step="100">
+            </div>
+            <div class="loop-control-item">
+                <label>单轴测试 1 (%)</label>
+                <input type="number" id="single-height-1" value="0" min="0" max="100" step="0.1" oninput="refreshControlLabels()">
+                <span class="height-hint" id="single-height-1-hint">(0)</span>
+            </div>
+            <div class="loop-control-item">
+                <label>单轴测试 2 (%)</label>
+                <input type="number" id="single-height-2" value="100" min="0" max="100" step="0.1" oninput="refreshControlLabels()">
+                <span class="height-hint" id="single-height-2-hint">(254)</span>
+            </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px;">
+            <button id="btn-test-single" class="btn-loop" onclick="runSingleAxisLoop()">单轴循环测试</button>
+            <button id="btn-test-memory" class="btn-loop-memory" onclick="runMemoryLoop()">记忆槽循环测试</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;">
+            <button id="btn-pause" class="btn-pause" onclick="pauseLoop()" disabled>暂停</button>
+            <button id="btn-stop" class="btn-stop" onclick="stopLoop()" disabled>停止</button>
+        </div>
+        
+        <p style="font-size: 0.8em; color: var(--warning); margin-top: 10px;">提示：输入框填写 0~100 表示百分比，-1 表示忽略；括号内为实际下发高度值 0~254。</p>
+    </div>
+
+    <div class="logs-container">
+        <div class="panel" style="margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0;">
+                <h3 style="margin: 0;">主控指令日志</h3>
+                <button class="log-clear-btn" onclick="clearLog('logBox')">清空</button>
+            </div>
+            <div class="log-box" id="logBox"></div>
+        </div>
+        <div class="panel" style="margin-bottom: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0;">
+                <h3 style="margin: 0;">节点心跳与反馈流</h3>
+                <button class="log-clear-btn" onclick="clearLog('heartbeatBox')">清空</button>
+            </div>
+            <div class="log-box" id="heartbeatBox"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let ws;
+    let isManualDisconnect = true; 
+    const logBox = document.getElementById('logBox');
+    const heartbeatBox = document.getElementById('heartbeatBox');
+    const statusText = document.getElementById('ws-status');
+    const btnConn = document.getElementById('btn-conn');
+    const btnDisconn = document.getElementById('btn-disconn');
+
+    function log(msg, type='log-rx') {
+        const div = document.createElement('div');
+        div.className = `log-entry ${type}`;
+        div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        logBox.appendChild(div);
+        if (logBox.childElementCount > 200) logBox.removeChild(logBox.firstChild);
+        logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    const HEIGHT_MAX = 254;
+    const ANGLE_MAX_DEG = 75;
+
+    function heightFromAngle(deg) {
+        deg = Math.max(0, Math.min(ANGLE_MAX_DEG, Number(deg)));
+        const sinMax = Math.sin(ANGLE_MAX_DEG * Math.PI / 180);
+        if (sinMax <= 0) return 0;
+        const ratio = Math.sin(deg * Math.PI / 180) / sinMax;
+        return Math.round(HEIGHT_MAX * Math.max(0, Math.min(1, ratio)));
+    }
+
+    function extractReportHeight(data) {
+        if (data.height !== undefined && data.height !== null) {
+            return Math.round(Number(data.height));
+        }
+        if (data.pos !== undefined && data.pos !== null) {
+            const p = Number(data.pos);
+            return p <= 90 ? heightFromAngle(p) : Math.round(p);
+        }
+        if (data.angle !== undefined && data.angle !== null) {
+            return heightFromAngle(data.angle);
+        }
+        return null;
+    }
+
+    function heightFromPercent(pct) {
+        if (pct == null || pct < 0) return -1;
+        const p = Math.max(0, Math.min(100, Number(pct)));
+        return Math.round(HEIGHT_MAX * p / 100);
+    }
+
+    function percentFromHeight(h) {
+        if (h < 0) return -1;
+        return Math.round((Number(h) / HEIGHT_MAX * 100) * 10) / 10;
+    }
+
+    function formatHeight(h) {
+        if (h == null || h < 0) return '--';
+        const n = Math.round(Number(h));
+        const pct = (n / HEIGHT_MAX * 100).toFixed(1);
+        return `${pct}% (${n})`;
+    }
+
+    function formatHeightHintFromPercent(pct) {
+        if (pct == null || pct < 0 || pct === -1) return '忽略';
+        const h = heightFromPercent(pct);
+        return `(${h})`;
+    }
+
+    function readMotorHeightsFromInputs() {
+        return [1, 2, 3, 4, 5, 6].map(i => {
+            const raw = document.getElementById(`m${i}`).value;
+            if (raw === '' || raw === '-1') return -1;
+            return heightFromPercent(parseFloat(raw));
+        });
+    }
+
+    function setMotorPercentInput(id, height) {
+        const input = document.getElementById(id);
+        if (!input) return;
+        input.value = height < 0 ? -1 : percentFromHeight(height);
+    }
+
+    function refreshControlLabels() {
+        for (let i = 1; i <= 6; i++) {
+            const hint = document.getElementById(`m${i}-hint`);
+            const input = document.getElementById(`m${i}`);
+            if (!hint || !input) continue;
+            const raw = input.value;
+            hint.textContent = (raw === '' || raw === '-1')
+                ? '忽略'
+                : formatHeightHintFromPercent(parseFloat(raw));
+        }
+        ['single-height-1', 'single-height-2'].forEach(id => {
+            const hint = document.getElementById(`${id}-hint`);
+            const input = document.getElementById(id);
+            if (hint && input) {
+                hint.textContent = formatHeightHintFromPercent(parseFloat(input.value));
+            }
+        });
+    }
+
+    function normalizeStoredHeights(values) {
+        if (!values || !values.length) return values;
+        const max = Math.max(...values.filter(v => v >= 0));
+        if (max <= ANGLE_MAX_DEG) {
+            return values.map(v => v < 0 ? v : heightFromAngle(v));
+        }
+        return values;
+    }
+
+    const calibTrack = {};
+    const calibPanelData = {};
+
+    function fmtCalibAngle(v) {
+        if (v == null || Number.isNaN(Number(v))) return '--';
+        return Number(v).toFixed(2);
+    }
+
+    function fmtCalibLimitCell(angle, count) {
+        if (angle == null) return '<span class="calib-cell-empty">—</span>';
+        let html = `角 ${fmtCalibAngle(angle)}°`;
+        if (count != null) html += `<br>计数 ${fmtCalibCount(count)}`;
+        return html;
+    }
+
+    function calibNowTime() {
+        return new Date().toLocaleTimeString();
+    }
+
+    function getCalibPanelRow(id) {
+        if (!calibPanelData[id]) {
+            calibPanelData[id] = { status: '等待' };
+        }
+        return calibPanelData[id];
+    }
+
+    function renderCalibPanelRow(id) {
+        const d = getCalibPanelRow(id);
+        const statusEl = document.getElementById(`calib-${id}-status`);
+        const fwdEl = document.getElementById(`calib-${id}-fwd`);
+        const revEl = document.getElementById(`calib-${id}-rev`);
+        const spanEl = document.getElementById(`calib-${id}-span`);
+        const timeEl = document.getElementById(`calib-${id}-time`);
+        if (!statusEl) return;
+
+        const statusMap = {
+            '等待': 'calib-status-wait',
+            '标定中': 'calib-status-run',
+            '到限中': 'calib-status-run',
+            '已完成': 'calib-status-done',
+            '失败': 'calib-status-fail'
+        };
+        statusEl.textContent = d.status || '等待';
+        statusEl.className = statusMap[d.status] || 'calib-status-wait';
+
+        fwdEl.innerHTML = fmtCalibLimitCell(d.fwdAngle, d.fwdCount);
+        revEl.innerHTML = fmtCalibLimitCell(d.revAngle, d.revCount);
+        if (d.span != null) {
+            spanEl.innerHTML = `<strong>${fmtCalibAngle(d.span)}°</strong><br><span style="color:var(--disabled);font-size:0.9em">映射参考</span>`;
+        } else {
+            spanEl.innerHTML = '<span class="calib-cell-empty">—</span>';
+        }
+        timeEl.textContent = d.updated || '—';
+        timeEl.className = d.updated ? '' : 'calib-cell-empty';
+    }
+
+    function renderCalibPanel() {
+        for (let i = 1; i <= 6; i++) renderCalibPanelRow(i);
+    }
+
+    function resetCalibPanel() {
+        for (let i = 1; i <= 6; i++) {
+            calibPanelData[i] = { status: '等待' };
+            renderCalibPanelRow(i);
+        }
+    }
+
+    function clearCalibPanel() {
+        resetCalibPanel();
+        for (let i = 1; i <= 6; i++) delete calibTrack[i];
+    }
+
+    function resetCalibTrack() {
+        for (let i = 1; i <= 6; i++) delete calibTrack[i];
+        for (let i = 1; i <= 6; i++) {
+            const row = getCalibPanelRow(i);
+            row.status = '标定中';
+            row.fwdAngle = row.fwdCount = row.revAngle = row.revCount = row.span = undefined;
+            row.updated = calibNowTime();
+            renderCalibPanelRow(i);
+        }
+    }
+
+    let calibToastTimer = null;
+
+    function showCalibToast(title, body, kind = 'warn') {
+        const box = document.getElementById('calib-toast');
+        const t = document.getElementById('calib-toast-title');
+        const b = document.getElementById('calib-toast-body');
+        if (!box || !t || !b) return;
+        box.className = kind === 'ok' ? 'calib-ok' : (kind === 'err' ? 'calib-err' : '');
+        t.textContent = title;
+        b.textContent = body;
+        box.style.display = 'block';
+        if (calibToastTimer) clearTimeout(calibToastTimer);
+        calibToastTimer = setTimeout(() => { box.style.display = 'none'; }, kind === 'ok' ? 12000 : 8000);
+    }
+
+    function fmtCalibCount(v) {
+        if (v == null || Number.isNaN(Number(v))) return '--';
+        return String(Math.round(Number(v)));
+    }
+
+    function handleCalibrationLimit(data) {
+        const id = data.id;
+        const dir = data.direction;
+        const raw = data.raw_angle;
+        const count = data.raw_count;
+        if (!id || raw == null) return;
+        if (!calibTrack[id]) calibTrack[id] = {};
+        const row = getCalibPanelRow(id);
+        if (dir === 'forward') {
+            calibTrack[id].forward = raw;
+            row.fwdAngle = raw;
+            row.fwdCount = count;
+        }
+        if (dir === 'reverse') {
+            calibTrack[id].reverse = raw;
+            row.revAngle = raw;
+            row.revCount = count;
+        }
+        row.status = '到限中';
+        row.updated = calibNowTime();
+        renderCalibPanelRow(id);
+
+        const dirText = dir === 'forward' ? '正转' : '反转';
+        let msg = `原始角: ${fmtCalibAngle(raw)}°`;
+        if (count != null) msg += `\n传感器计数: ${fmtCalibCount(count)} (0~16383)`;
+        log(`节点 0x0${id} ${dirText}到限，${msg.replace('\n', '，')}`, 'log-warning');
+        showCalibToast(`标定进度 · 节点 0x0${id}`, `${dirText}到限\n${msg}`, 'warn');
+    }
+
+    function applyCalibratedToPanel(id, rev, fwd, span) {
+        const row = getCalibPanelRow(id);
+        if (rev != null) row.revAngle = rev;
+        if (fwd != null) row.fwdAngle = fwd;
+        if (span != null) row.span = span;
+        row.status = '已完成';
+        row.updated = calibNowTime();
+        renderCalibPanelRow(id);
+    }
+
+    function applyCalibFailedToPanel(id) {
+        const row = getCalibPanelRow(id);
+        row.status = '失败';
+        row.updated = calibNowTime();
+        renderCalibPanelRow(id);
+    }
+
+    function formatCalibratedSummary(data) {
+        const id = data.id;
+        let lines = [`节点 0x0${id} 标定完成并已保存至 ROM`];
+        const rev = data.reverse_raw ?? calibTrack[id]?.reverse;
+        const fwd = data.forward_raw ?? calibTrack[id]?.forward;
+        const span = data.raw_span;
+        if (rev != null) lines.push(`反转极限原始角: ${fmtCalibAngle(rev)}°`);
+        if (fwd != null) lines.push(`正转极限原始角: ${fmtCalibAngle(fwd)}°`);
+        if (span != null) lines.push(`两极限原始角行程差: ${fmtCalibAngle(span)}° (用于角度映射)`);
+        applyCalibratedToPanel(id, rev, fwd, span);
+        delete calibTrack[id];
+        return lines.join('\n');
+    }
+
+    function setAllCalibrationState(status='calibrating') {
+        for (let i = 1; i <= 6; i++) {
+            const badge = document.getElementById(`status-${i}`);
+            if (badge) {
+                badge.textContent = status;
+                badge.className = `status-badge status-${status}`;
+            }
+        }
+    }
+
+    function logHeartbeat(id, status, height) {
+        const div = document.createElement('div');
+        div.className = `log-entry log-heartbeat`;
+        const idStr = `0x0${id}`;
+        const hStr = formatHeight(height).padStart(4, ' ');
+        const statStr = status.padEnd(8, ' ');
+        div.textContent = `[${new Date().toLocaleTimeString()}] ID:${idStr} | 状态:${statStr} | 高度:${hStr}`;
+        heartbeatBox.appendChild(div);
+        if (heartbeatBox.childElementCount > 60) heartbeatBox.removeChild(heartbeatBox.firstChild);
+        heartbeatBox.scrollTop = heartbeatBox.scrollHeight;
+    }
+
+    function connectWS() {
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return; 
+        isManualDisconnect = false;
+        statusText.textContent = '● 正在连接...'; statusText.style.color = 'var(--warning)';
+        btnConn.disabled = true;
+
+        ws = new WebSocket('ws://localhost:8765');
+        
+        ws.onopen = () => {
+            statusText.textContent = '● 已连接'; statusText.style.color = 'var(--success)';
+            btnConn.disabled = true; btnDisconn.disabled = false;
+            log('已成功连接到 Python 本地网关！', 'log-rx');
+        };
+
+        ws.onerror = (err) => {
+            log('WebSocket 连接错误', 'log-err');
+        };
+
+        ws.onclose = () => {
+            statusText.textContent = '● 未连接'; statusText.style.color = 'var(--danger)';
+            btnConn.disabled = false; btnDisconn.disabled = true; 
+            if (!isManualDisconnect) {
+                log('网关断开，5秒后尝试自动重连...', 'log-warning');
+                setTimeout(connectWS, 5000);
+            }
+        };
+
+        ws.onmessage = (event) => {
+            try {
+                const data = JSON.parse(event.data);
+                
+                // --- 【新增】标定状态拦截 ---
+                if (data.status === 'calibration_started') {
+                    resetCalibTrack();
+                    log('自动标定程序已启动，系统正在寻找边界...', 'log-warning');
+                    setAllCalibrationState('calibrating');
+                    return;
+                }
+                if (data.status === 'calibration_limit') {
+                    handleCalibrationLimit(data);
+                    return;
+                }
+                if (data.status === 'calibrated') {
+                    const summary = formatCalibratedSummary(data);
+                    log(summary, 'log-rx');
+                    showCalibToast('标定完成', summary, 'ok');
+                    let badge = document.getElementById(`status-${data.id}`);
+                    if(badge) {
+                        badge.textContent = 'standby';
+                        badge.className = 'status-badge status-standby';
+                    }
+                    return;
+                }
+                if (data.status === 'calibration_failed') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    const failMsg = `${idText} 标定失败：${data.msg || '请检查机械限位、电源和编码器'}`;
+                    log(`${failMsg}`, 'log-err');
+                    showCalibToast('标定失败', failMsg, 'err');
+                    if (data.id) applyCalibFailedToPanel(data.id);
+                    const badge = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (badge) {
+                        badge.textContent = 'error';
+                        badge.className = 'status-badge status-stalled';
+                    }
+                    return;
+                }
+                if (data.status === 'calibration_complete') {
+                    log('所有节点已完成自动标定并保存。', 'log-rx');
+                    showCalibToast('标定完成', '所有节点标定完成', 'ok');
+                    for (let i = 1; i <= 6; i++) {
+                        const b = document.getElementById(`status-${i}`);
+                        if (b) { b.textContent = 'standby'; b.className = 'status-badge status-standby'; }
+                    }
+                    return;
+                }
+                if (data.status === 'calibration_timeout') {
+                    log(`标定超时：${data.msg || '在限定时间内未完成，请检查机械限位、电源与编码器。'}`, 'log-err');
+                    showCalibToast('标定超时', data.msg || '标定超时', 'err');
+                    return;
+                }
+                if (data.status === 'queue_skip') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    log(`队列跳过：${idText} 因堵转被跳过 ${data.msg || ''}`, 'log-warning');
+                    const b = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (b) { b.textContent = 'stalled'; b.className = 'status-badge status-stalled'; }
+                    return;
+                }
+                if (data.status === 'sensor_error') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    log(`${idText} 传感器故障：${data.msg || '编码器读取失败'}`, 'log-err');
+                    showCalibToast('传感器故障', data.msg || `${idText} 编码器读取失败`, 'err');
+                    const b = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (b) { b.textContent = 'sensor_error'; b.className = 'status-badge status-stalled'; }
+                    return;
+                }
+                if (data.status === 'sensor_recovered') {
+                    const idText = data.id ? `节点 0x0${data.id}` : '节点';
+                    log(`${idText} 编码器已恢复`, 'log-rx');
+                    const b = data.id ? document.getElementById(`status-${data.id}`) : null;
+                    if (b) { b.textContent = 'standby'; b.className = 'status-badge status-standby'; }
+                    return;
+                }
+
+                if (data.status === 'config_updated') {
+                    const percent = data.min_pwm ? (data.min_pwm / 100).toFixed(1) : "未知";
+                    const timeoutMsg = data.timeout ? data.timeout : "未知";
+                    const reportMsg = data.report_rate ? data.report_rate : "未知";
+                    const startMsg = data.motor_start_delay ?? "未知";
+                    log(`配置已生效: 高度限幅 ${data.max_diff}, 延时 ${data.delay}ms, 死区 ${percent}%, 超时 ${timeoutMsg}s, 上报 ${reportMsg}s, 启动间隔 ${startMsg}ms`, 'log-warning');
+                    return;
+                }
+
+                const heightVal = extractReportHeight(data);
+                if (data.id && heightVal !== null) {
+                    document.getElementById(`height-${data.id}`).textContent = formatHeight(heightVal);
+                    const cssRotation = (heightVal / HEIGHT_MAX) * 90 - 45;
+                    const pointer = document.getElementById(`pointer-${data.id}`);
+                    pointer.style.transform = `rotate(${cssRotation}deg)`;
+                    
+                    if (data.status === 'stalled') {
+                        pointer.style.backgroundColor = 'var(--danger)';
+                        pointer.style.boxShadow = '0 0 5px var(--danger)';
+                    } else {
+                        pointer.style.backgroundColor = 'var(--success)';
+                        pointer.style.boxShadow = '0 0 5px var(--success)';
+                    }
+                    
+                    const statusBadge = document.getElementById(`status-${data.id}`);
+                    statusBadge.textContent = data.status;
+                    statusBadge.className = `status-badge status-${data.status}`;
+                    
+                    logHeartbeat(data.id, data.status, heightVal);
+                }
+                
+                if (data.status === 'error' || data.status === 'estop_triggered') {
+                    log(`系统警告: ${data.msg || data.status}`, 'log-err');
+                }
+                if (data.status === 'stalled') {
+                    log(`节点 0x0${data.id} 发生异常 (超时/堵转)！`, 'log-err');
+                }
+            } catch (e) {
+                log(`未知数据: ${event.data}`, 'log-warning');
+            }
+        };
+    }
+
+    function disconnectWS() {
+        isManualDisconnect = true; 
+        if (ws) ws.close();
+    }
+
+    function sendCmd(action) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return alert('请先连接网关！');
+        ws.send(JSON.stringify({ action: action }));
+        log(`发送全局指令: ${action}`, 'log-tx');
+    }
+
+    function confirmCalibration() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return alert('请先连接网关！');
+        if (!confirm('标定会先急停并寻找机械边界，确认开始？')) return;
+        resetCalibTrack();
+        ws.send(JSON.stringify({ action: 'calibrate' }));
+        setAllCalibrationState('calibrating');
+        log('发送全局指令: calibrate，等待标定完成...', 'log-tx');
+    }
+
+    function sendConfigCmd() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return alert('请先连接网关！');
+        const diff = document.getElementById('cfg-diff').value;
+        const delay = document.getElementById('cfg-delay').value;
+        const minPwm = document.getElementById('cfg-min-pwm').value;
+        const timeout = document.getElementById('cfg-timeout').value;
+        const report = document.getElementById('cfg-report').value;
+        const startDelay = document.getElementById('cfg-start-delay').value;
+
+        const payload = JSON.stringify({
+            action: "config",
+            max_diff: parseFloat(diff),
+            delay_ms: parseInt(delay),
+            min_pwm_percent: parseFloat(minPwm),
+            timeout_s: parseInt(timeout),
+            report_s: parseInt(report),
+            start_delay_ms: parseInt(startDelay)
+        });
+        ws.send(payload);
+        log(`下发配置: 高度限幅${diff}, 延时${delay}ms, 死区${minPwm}%, 超时${timeout}s, 上报${report}s, 启动间隔${startDelay}ms`, 'log-tx');
+    }
+
+    function sendGroupCmd() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return alert('请先连接网关！');
+        const ts = document.getElementById('input-ts').value || Date.now();
+        const heights = readMotorHeightsFromInputs();
+        const dynLimit = document.getElementById('input-dyn-limit').value;
+
+        const payload = { action: "move", ts: parseInt(ts), heights: heights };
+        if (dynLimit !== "") payload.dynamic_limit = parseFloat(dynLimit);
+
+        ws.send(JSON.stringify(payload));
+        const display = heights.map(h => h < 0 ? -1 : formatHeight(h)).join(', ');
+        log(`下发运动帧: [${display}]` + (dynLimit ? ` (动态限幅: ${dynLimit})` : ''), 'log-tx');
+    }
+
+    // 可中断的 sleep 函数
+    const sleep = async (ms) => {
+        const startTime = Date.now();
+        while (Date.now() - startTime < ms) {
+            if (loopState.shouldStop) break;
+            await new Promise(resolve => setTimeout(resolve, Math.min(100, ms - (Date.now() - startTime))));
+        }
+    };
+
+    // ========== 记忆槽功能 ==========
+    let currentSlot = null;
+    
+    // 页面加载时恢复记忆槽数据
+    window.addEventListener('DOMContentLoaded', () => {
+        loadAllMemorySlots();
+        refreshControlLabels();
+    });
+    
+    function loadAllMemorySlots() {
+        for (let i = 1; i <= 3; i++) {
+            const data = localStorage.getItem(`motor_memory_slot_${i}`);
+            if (data) {
+                try {
+                    const slotData = JSON.parse(data);
+                    updateSlotDisplay(i, slotData);
+                } catch (e) {
+                    console.error(`Failed to load slot ${i}:`, e);
+                }
+            }
+        }
+    }
+    
+    function saveCurrentHeights() {
+        const heights = readMotorHeightsFromInputs();
+        
+        const slot = prompt('保存到哪个记忆槽？(1-3)', currentSlot || '1');
+        if (!slot || slot < 1 || slot > 3) return;
+        
+        const slotData = {
+            heights: heights,
+            timestamp: new Date().toLocaleString(),
+            time: Date.now()
+        };
+        
+        localStorage.setItem(`motor_memory_slot_${slot}`, JSON.stringify(slotData));
+        updateSlotDisplay(slot, slotData);
+        currentSlot = slot;
+        log(`已保存当前高度到记忆槽 ${slot}`, 'log-tx');
+    }
+    
+    function updateSlotDisplay(slot, data) {
+        const slotElement = document.getElementById(`slot-${slot}`);
+        const dataElement = document.getElementById(`slot-${slot}-data`);
+        
+        const hs = normalizeStoredHeights(data.heights || data.angles);
+        if (!data || !hs) {
+            dataElement.innerHTML = '<div class="memory-slot-empty">空</div>';
+            slotElement.classList.remove('active');
+            return;
+        }
+        
+        const heightsStr = hs.map((h, i) => `M${i+1}: ${formatHeight(h)}`).join('<br>');
+        dataElement.innerHTML = `${heightsStr}<span class="memory-slot-time">${data.timestamp}</span>`;
+        
+        if (currentSlot == slot) {
+            slotElement.classList.add('active');
+        } else {
+            slotElement.classList.remove('active');
+        }
+    }
+    
+    function loadMemorySlot(slot) {
+        const data = localStorage.getItem(`motor_memory_slot_${slot}`);
+        if (!data) {
+            alert(`记忆槽 ${slot} 为空！`);
+            return;
+        }
+        
+        try {
+            const slotData = JSON.parse(data);
+            const heights = normalizeStoredHeights(slotData.heights || slotData.angles);
+            
+            setMotorPercentInput('m1', heights[0]);
+            setMotorPercentInput('m2', heights[1]);
+            setMotorPercentInput('m3', heights[2]);
+            setMotorPercentInput('m4', heights[3]);
+            setMotorPercentInput('m5', heights[4]);
+            setMotorPercentInput('m6', heights[5]);
+            
+            currentSlot = slot;
+            loadAllMemorySlots();
+            refreshControlLabels();
+            log(`已加载记忆槽 ${slot} 的高度数据`, 'log-rx');
+        } catch (e) {
+            alert(`加载记忆槽 ${slot} 失败！`);
+        }
+    }
+    
+    function clearMemorySlot(slot) {
+        if (!confirm(`确定要清除记忆槽 ${slot} 吗？`)) return;
+        
+        localStorage.removeItem(`motor_memory_slot_${slot}`);
+        updateSlotDisplay(slot, null);
+        if (currentSlot == slot) currentSlot = null;
+        log(`已清除记忆槽 ${slot}`, 'log-warning');
+    }
+    
+    // ========== 日志清空功能 ==========
+    function clearLog(boxId) {
+        const box = document.getElementById(boxId);
+        if (box) {
+            box.innerHTML = '';
+        }
+    }
+
+    // ========== 循环测试功能 ==========
+    let loopState = {
+        running: false,
+        paused: false,
+        shouldStop: false
+    };
+    
+    async function runSingleAxisLoop() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return alert('请先连接网关！');
+        if (loopState.running) return alert('测试正在运行中！');
+        
+        const btnSingle = document.getElementById('btn-test-single');
+        const btnMemory = document.getElementById('btn-test-memory');
+        const btnPause = document.getElementById('btn-pause');
+        const btnStop = document.getElementById('btn-stop');
+        
+        loopState.running = true;
+        loopState.paused = false;
+        loopState.shouldStop = false;
+        
+        btnSingle.disabled = true;
+        btnMemory.disabled = true;
+        btnPause.disabled = false;
+        btnStop.disabled = false;
+        
+        const cycleCount = parseInt(document.getElementById('loop-cycles').value);
+        const intervalMs = parseInt(document.getElementById('loop-interval').value);
+        const height1 = heightFromPercent(parseFloat(document.getElementById('single-height-1').value));
+        const height2 = heightFromPercent(parseFloat(document.getElementById('single-height-2').value));
+        
+        log(`=== 启动单轴循环测试 (共 ${cycleCount} 轮, 间隔 ${intervalMs}ms) ===`, 'log-tx');
+        
+        try {
+            for (let c = 1; c <= cycleCount; c++) {
+                if (loopState.shouldStop) break;
+                
+                log(`--- 开始第 ${c} 轮测试 ---`, 'log-warning');
+                
+                for (let motorId = 1; motorId <= 6; motorId++) {
+                    if (loopState.shouldStop) break;
+                    
+                    // 测试高度1
+                    while (loopState.paused && !loopState.shouldStop) {
+                        await sleep(100);
+                    }
+                    if (loopState.shouldStop) break;
+                    
+                    let heights = [-1, -1, -1, -1, -1, -1];
+                    heights[motorId - 1] = height1;
+                    ws.send(JSON.stringify({ action: "move", ts: Date.now(), heights: heights }));
+                    btnSingle.textContent = `运行中 [${c}/${cycleCount}] M${motorId}→${formatHeight(height1)}`;
+                    await sleep(intervalMs);
+                    
+                    while (loopState.paused && !loopState.shouldStop) {
+                        await sleep(100);
+                    }
+                    if (loopState.shouldStop) break;
+                    
+                    heights[motorId - 1] = height2;
+                    ws.send(JSON.stringify({ action: "move", ts: Date.now(), heights: heights }));
+                    btnSingle.textContent = `运行中 [${c}/${cycleCount}] M${motorId}→${formatHeight(height2)}`;
+                    await sleep(intervalMs);
+                }
+            }
+            
+            if (!loopState.shouldStop) {
+                log(`=== 单轴循环测试完成 ===`, 'log-rx');
+            } else {
+                log(`=== 单轴循环测试已停止 ===`, 'log-warning');
+            }
+        } catch (error) {
+            log(`${error.message}`, 'log-err');
+        } finally {
+            loopState.running = false;
+            loopState.paused = false;
+            btnSingle.disabled = false;
+            btnMemory.disabled = false;
+            btnPause.disabled = true;
+            btnStop.disabled = true;
+            btnSingle.textContent = '单轴循环测试';
+            btnPause.textContent = '暂停';
+        }
+    }
+    
+    async function runMemoryLoop() {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return alert('请先连接网关！');
+        if (loopState.running) return alert('测试正在运行中！');
+        
+        // 检查有哪些记忆槽有数据
+        const slots = [];
+        for (let i = 1; i <= 3; i++) {
+            const data = localStorage.getItem(`motor_memory_slot_${i}`);
+            if (data) {
+                try {
+                    const slotData = JSON.parse(data);
+                    if (slotData.heights || slotData.angles) {
+                        slotData.heights = normalizeStoredHeights(slotData.heights || slotData.angles);
+                        slots.push({ slot: i, data: slotData });
+                    }
+                } catch (e) {}
+            }
+        }
+        
+        if (slots.length === 0) {
+            return alert('没有可用的记忆槽数据！请先保存高度数据。');
+        }
+        
+        const btnSingle = document.getElementById('btn-test-single');
+        const btnMemory = document.getElementById('btn-test-memory');
+        const btnPause = document.getElementById('btn-pause');
+        const btnStop = document.getElementById('btn-stop');
+        
+        loopState.running = true;
+        loopState.paused = false;
+        loopState.shouldStop = false;
+        
+        btnSingle.disabled = true;
+        btnMemory.disabled = true;
+        btnPause.disabled = false;
+        btnStop.disabled = false;
+        
+        const cycleCount = parseInt(document.getElementById('loop-cycles').value);
+        const intervalMs = parseInt(document.getElementById('loop-interval').value);
+        
+        log(`=== 启动记忆槽循环测试 (共 ${cycleCount} 轮, ${slots.length} 个槽位, 间隔 ${intervalMs}ms) ===`, 'log-tx');
+        
+        try {
+            for (let c = 1; c <= cycleCount; c++) {
+                if (loopState.shouldStop) break;
+                
+                log(`--- 开始第 ${c} 轮测试 ---`, 'log-warning');
+                
+                for (let s of slots) {
+                    if (loopState.shouldStop) break;
+                    
+                    while (loopState.paused && !loopState.shouldStop) {
+                        await sleep(100);
+                    }
+                    if (loopState.shouldStop) break;
+                    
+                    const hs = s.data.heights;
+                    ws.send(JSON.stringify({ 
+                        action: "move", 
+                        ts: Date.now(), 
+                        heights: hs 
+                    }));
+                    
+                    btnMemory.textContent = `运行中 [${c}/${cycleCount}] 槽位${s.slot}`;
+                    log(`下发记忆槽 ${s.slot} 的高度: [${hs.join(', ')}]`, 'log-tx');
+                    await sleep(intervalMs);
+                }
+            }
+            
+            if (!loopState.shouldStop) {
+                log(`=== 记忆槽循环测试完成 ===`, 'log-rx');
+            } else {
+                log(`=== 记忆槽循环测试已停止 ===`, 'log-warning');
+            }
+        } catch (error) {
+            log(`${error.message}`, 'log-err');
+        } finally {
+            loopState.running = false;
+            loopState.paused = false;
+            btnSingle.disabled = false;
+            btnMemory.disabled = false;
+            btnPause.disabled = true;
+            btnStop.disabled = true;
+            btnMemory.textContent = '记忆槽循环测试';
+            btnPause.textContent = '暂停';
+        }
+    }
+    
+    function pauseLoop() {
+        if (!loopState.running) return;
+        
+        loopState.paused = !loopState.paused;
+        const btnPause = document.getElementById('btn-pause');
+        
+        if (loopState.paused) {
+            btnPause.textContent = '继续';
+            log('循环测试已暂停', 'log-warning');
+        } else {
+            btnPause.textContent = '暂停';
+            log('循环测试继续运行', 'log-rx');
+        }
+    }
+    
+    function stopLoop() {
+        if (!loopState.running) return;
+        
+        loopState.shouldStop = true;
+        loopState.paused = false;
+        log('正在停止循环测试...', 'log-warning');
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (document.activeElement.tagName !== 'INPUT') {
+            if (e.key.toLowerCase() === 's') sendCmd('estop');
+            if (e.key.toLowerCase() === 'c') sendCmd('query');
+        }
+    });
+</script>
+</body>
+</html>

@@ -35,12 +35,19 @@ Objects/
 Listings/
 
 # ---- Host unit-test binaries ----
-motor_control_apm32/tests/host_ota/test_ota
-ble_esp32/test/host/test_buttons
-ble_esp32/test/host/test_lightshow
+tests/host/ble/test_buttons
+tests/host/ble/test_lightshow
+tests/host/ble/test_ota_bridge
+tests/host/ble/test_enum_logic
+tests/host/motor/test_ota
+tests/host/motor/test_sensor_error
 *.dSYM/
 
 # ---- Editor / misc ----
 *.swp
 *~
 *.log
+
+# ---- Xcode (tests/ios) ----
+xcuserdata/
+DerivedData/

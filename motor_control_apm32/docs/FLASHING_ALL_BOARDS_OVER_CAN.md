@@ -13,7 +13,7 @@ hands-on runbook.
 > one-time SWD install, see [§5](#5-first-time-bootloader-install-over-swd)). A
 > board shipped without it cannot be flashed over CAN.
 
-> **Status:** the protocol is covered by host unit tests (`tests/host_ota`,
+> **Status:** the protocol is covered by host unit tests (`tests/host/motor`,
 > 16/16) and both sides build and fit, but the end-to-end CAN transfer has **not
 > yet been hardware-validated**. Validate one board before flashing a whole rack.
 

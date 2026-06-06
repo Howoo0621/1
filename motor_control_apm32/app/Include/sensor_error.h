@@ -6,7 +6,7 @@
 
 /*
  * Hardware-independent MT6701 sensor-error decision logic, split out so it can
- * be unit-tested on the host (see tests/host_sensor/). The wire/HAL parts live
+ * be unit-tested on the host (see tests/host/motor/). The wire/HAL parts live
  * in sensor_mt6701.c (I2C read), main.c (CAN status report) and
  * motor_controller.c (motion fault); they call these pure helpers so the test
  * exercises the exact rules the firmware runs.
