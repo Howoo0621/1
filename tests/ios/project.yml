@@ -1,0 +1,47 @@
+# XcodeGen spec — regenerate the .xcodeproj with:  xcodegen generate
+# (brew install xcodegen). The committed DCMotorBLE.xcodeproj is generated
+# from this file; edit here, not in Xcode's project settings, when possible.
+name: DCMotorBLE
+options:
+  bundleIdPrefix: com.puttreal
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+targets:
+  DCMotorBLE:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: iOS_BLE_App.swift
+      - path: Assets.xcassets
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: BLE Motor Controller
+        NSBluetoothAlwaysUsageDescription: 需要蓝牙权限以连接 VeryFun BLE 电机网关，进行查询、运动控制、标定与急停调试。
+        NSBluetoothPeripheralUsageDescription: 需要蓝牙权限以连接 VeryFun BLE 电机网关，进行查询、运动控制、标定与急停调试。
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.puttreal.dcmotorble
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: 1
+        GENERATE_INFOPLIST_FILE: false
+schemes:
+  DCMotorBLE:
+    build:
+      targets:
+        DCMotorBLE: all
+    run:
+      config: Debug
+    archive:
+      config: Release

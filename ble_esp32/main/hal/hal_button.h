@@ -10,8 +10,16 @@
  * higher-level buttons module.
  */
 
-/** @brief Number of system buttons (BUT1, BUT2). */
-#define HAL_BUTTON_COUNT    2
+/** @brief HAL index of user button 1 (BUT1). */
+#define HAL_BUTTON_INDEX_BUT1   0
+/** @brief HAL index of user button 2 (BUT2). */
+#define HAL_BUTTON_INDEX_BUT2   1
+/** @brief HAL index of the BOOT button (ESP32-C3 strapping pin, IO9). Read
+ *  as an ordinary input after boot; long-pressed to start calibration. */
+#define HAL_BUTTON_INDEX_BOOT   2
+
+/** @brief Number of system buttons (BUT1, BUT2, BOOT). */
+#define HAL_BUTTON_COUNT    3
 
 /**
  * @brief Initialize all button input GPIOs (input mode, pull-up enabled).

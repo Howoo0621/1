@@ -1,2 +1,0 @@
-pytest>=7
-pyserial>=3.5

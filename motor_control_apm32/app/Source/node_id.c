@@ -1,48 +1,48 @@
 #include "node_id.h"
-#include "node_id_storage.h"
-#include "can_service.h"
 #include "app_config.h"
-#include "apm32f10x.h"
 
-static uint8_t s_nodeId = NODE_ID_UNSET;
+static uint8_t  s_nodeId = NODE_ID_UNSET;
+static uint32_t s_uid    = 0U;
+
+/* APM32F103 unique device id: three 32-bit words at 0x1FFFF7E8 (same layout as
+ * the STM32F103 it is register-compatible with). Folded with XOR to a single
+ * 32-bit value — per-board uniqueness is all the master needs to tell boards
+ * apart, not the full 96 bits. */
+#define UID_WORD0 (*(volatile const uint32_t *)0x1FFFF7E8UL)
+#define UID_WORD1 (*(volatile const uint32_t *)0x1FFFF7ECUL)
+#define UID_WORD2 (*(volatile const uint32_t *)0x1FFFF7F0UL)
+
+static uint32_t ReadChipUid(void)
+{
+    return UID_WORD0 ^ UID_WORD1 ^ UID_WORD2;
+}
+
+void NodeIdInit(void)
+{
+    /* Passive: just read our UID and start UNSET. The master assigns the id
+     * over CAN (can_service.c handles ENUM_OFFER / ENUM_ASSIGN). */
+    s_uid    = ReadChipUid();
+    s_nodeId = NODE_ID_UNSET;
+}
 
 uint8_t NodeIdGet(void)
 {
     return s_nodeId;
 }
 
-void NodeIdInit(void)
+void NodeIdSet(uint8_t id)
 {
-    uint8_t stored;
-    uint8_t maxId;
-    uint8_t claim;
-
-    /* Already provisioned: reuse the persisted id (survives power cycles). */
-    if ((NodeIdStorageLoad(&stored) != 0U) &&
-        (stored >= NODE_ID_MIN) && (stored <= NODE_ID_MAX))
+    if ((id >= NODE_ID_MIN) && (id <= NODE_ID_MAX))
     {
-        s_nodeId = stored;
-        return;
+        s_nodeId = id;
     }
-
-    /* Un-provisioned: claim the next id after the highest one already on the
-     * bus. Upstream nodes (powered before us via the PMOS cascade) answer the
-     * probe; downstream nodes are not powered yet, so they cannot. */
-    maxId = CanServiceProbeForMaxId(NODE_ID_ENUM_WINDOW_MS);
-
-    /* maxId is 0 when no upstream node replied, so claim is always >= 1. */
-    claim = (uint8_t)(maxId + 1U);
-    if (claim > NODE_ID_MAX)
+    else if (id == NODE_ID_UNSET)
     {
-        claim = NODE_ID_MAX;
+        s_nodeId = NODE_ID_UNSET;
     }
-
-    s_nodeId = claim;
-    (void)NodeIdStorageSave(claim);
 }
 
-void NodeIdResetAndReboot(void)
+uint32_t NodeIdGetUid(void)
 {
-    (void)NodeIdStorageClear();
-    NVIC_SystemReset();
+    return s_uid;
 }

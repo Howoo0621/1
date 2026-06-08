@@ -9,11 +9,30 @@
  * higher layers to consume.
  */
 
-/** @brief Event bitmask for button 1 (corresponds to BUT1). */
-#define BUTTON1_EVENT_BIT   (1u << 0)
+/** @brief Press (short) event bitmask for button 1 (BUT1). */
+#define BUTTON1_EVENT_BIT       (1u << 0)
 
-/** @brief Event bitmask for button 2 (corresponds to BUT2). */
-#define BUTTON2_EVENT_BIT   (1u << 1)
+/** @brief Press (short) event bitmask for button 2 (BUT2). */
+#define BUTTON2_EVENT_BIT       (1u << 1)
+
+/** @brief Press (short) event bitmask for the BOOT button. */
+#define BUTTON_BOOT_EVENT_BIT   (1u << 2)
+
+/** @brief Long-press event bitmask for button 1 (BUT1). */
+#define BUTTON1_LONG_EVENT_BIT      (1u << 3)
+
+/** @brief Long-press event bitmask for button 2 (BUT2). */
+#define BUTTON2_LONG_EVENT_BIT      (1u << 4)
+
+/** @brief Long-press event bitmask for the BOOT button. */
+#define BUTTON_BOOT_LONG_EVENT_BIT  (1u << 5)
+
+/**
+ * @brief Hold duration, in buttons_poll() ticks, that qualifies as a long
+ *        press. With the main loop running at CONTROL_LOOP_MS (10 ms), 150
+ *        ticks is about 1.5 s.
+ */
+#define BUTTON_LONGPRESS_TICKS  150u
 
 /**
  * @brief Initialize the button module and its underlying GPIO.

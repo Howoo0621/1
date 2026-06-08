@@ -46,5 +46,25 @@ openocd -f "$CFG" \
     -c "flash write_image erase $APP_ELF" -c "verify_image $APP_ELF" \
     -c "mww 0xE000ED0C 0x05FA0004" -c "sleep 100" -c "shutdown"
 
-bold "[3/3] Done — board boots via the CAN bootloader into the application."
-echo "  Field updates afterwards: motor_control_apm32/tools/ota_flash.py --port <master-uart> --node <id> <app.bin>"
+bold "[3/4] Building the combined firmware image (bootloader + app)"
+# A single 0x08000000-based image: bootloader padded to its 16 KB region,
+# followed by the application. Handy as one archival artifact; the over-CAN
+# combined update consumes the two .bin halves directly (see below).
+BL_BIN="$BL_BUILD/dc_motor_bootloader.bin"
+APP_BIN="${APP_ELF%.elf}.bin"
+COMBINED="$APM32_DIR/combined_firmware.bin"
+if [ -f "$BL_BIN" ] && [ -f "$APP_BIN" ]; then
+    # 16 KB of 0xFF (erased boot region), overlay the bootloader, append the app.
+    dd if=/dev/zero bs=1 count=16384 2>/dev/null | LC_ALL=C tr '\000' '\377' > "$COMBINED"
+    dd if="$BL_BIN" of="$COMBINED" conv=notrunc 2>/dev/null
+    cat "$APP_BIN" >> "$COMBINED"
+    echo "  wrote $COMBINED ($(wc -c < "$COMBINED" | tr -d ' ') bytes)"
+else
+    echo "  (skipped: missing $BL_BIN or $APP_BIN)"
+fi
+
+bold "[4/4] Done — board boots via the CAN bootloader into the application."
+echo "  Field update, app only:  tools/ota_flash.py --port <master-uart> --node <id> $APP_BIN"
+echo "  Field update, ENTIRE fw: tools/ota_flash.py --port <master-uart> --node <id> \\"
+echo "                               --app $APP_BIN --bootloader $BL_BIN"
+echo "  (combined flashes the app first, then the bootloader — keep power stable for the bootloader phase)"

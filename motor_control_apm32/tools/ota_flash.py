@@ -1,25 +1,40 @@
 #!/usr/bin/env python3
 """
-Firmware-over-CAN flasher: push an APM32 slave application image to a node
-through the ESP32-C3 master over its UART.
+Firmware-over-CAN flasher: push APM32 slave firmware to a node through the
+ESP32-C3 master over its UART.
 
-The master reboots the target slave into its CAN bootloader and relays the
-image to it over CAN (see motor_control_apm32/common/ota_protocol.h and
-ble_esp32/main/app/ota.c). This tool speaks the host side: it sends the
-"OTA,<node>,<size>,<crc32hex>" header line, then an XMODEM-1K transfer of the
-raw .bin.
+Two regions can be updated, and the *entire* firmware can be flashed over CAN:
+  * APPLICATION (0x08004000): the master reboots the node into its CAN
+    bootloader, which writes the app region. Host header line: "OTA,...".
+  * BOOTLOADER (0x08000000): the master puts the running app into
+    bootloader-receive mode (CONFIG 0xB2); the app writes its own 16 KB boot
+    region, since the bootloader cannot rewrite itself. Header line: "OTABL,...".
+Each header is followed by an XMODEM-1K transfer of the raw .bin. See
+motor_control_apm32/common/ota_protocol.h and ble_esp32/main/app/ota.c.
 
 Usage:
-    motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 \
-        motor_control_apm32/app/build-gcc/motor_control_apm32.bin
+    # app only (back-compat):
+    ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 app.bin
+    # combined (app first, then bootloader) — the whole firmware over CAN:
+    ota_flash.py --port ... --node 2 --app app.bin --bootloader dc_motor_bootloader.bin
+    # bootloader only:
+    ota_flash.py --port ... --node 2 --bootloader dc_motor_bootloader.bin
 
 Flashing the whole bus is a loop over --node; see the operator runbook
 motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md.
 
 Notes:
-  * Pass the APPLICATION .bin built with WITH_BOOTLOADER=ON (linked at
-    0x08004000). Do NOT send the bootloader or a standalone 0x08000000 image.
+  * The APPLICATION .bin must be built with WITH_BOOTLOADER=ON (linked at
+    0x08004000). The BOOTLOADER .bin is dc_motor_bootloader.bin (0x08000000,
+    <= 16 KB). Do not cross them.
+  * DANGER (bootloader update): from START until the new image is verified the
+    node has no valid bootloader — a power loss in that window bricks it (SWD
+    recovery only). Keep power stable; in a combined update the app is flashed
+    first so a botched bootloader phase is still recoverable while the app runs.
   * Requires pyserial (in the apm32-dev conda env).
+  * Each header is preceded by a newline flush so a prior aborted transfer
+    cannot leave the master's line buffer wedged and eat this command
+    (see flush_master_line_buffer).
 """
 import argparse
 import binascii
@@ -41,6 +56,26 @@ def crc16_ccitt(data: bytes) -> int:
         for _ in range(8):
             crc = ((crc << 1) ^ 0x1021) & 0xFFFF if (crc & 0x8000) else (crc << 1) & 0xFFFF
     return crc
+
+
+def flush_master_line_buffer(ser):
+    """Clear any partial command stuck in the master's UART line buffer.
+
+    The master accumulates UART bytes into a fixed-size line buffer until a
+    newline arrives. A *previous* aborted transfer can leave raw XMODEM bytes
+    in it with no trailing newline, leaving the buffer full so the master
+    silently eats the next 'OTA,'/'OTABL,' header (the symptom is a phantom
+    "block 1 not ACKed": the host mistakes a 'C' in the master's diagnostic
+    chatter for the XMODEM start and sends data nobody is reading).
+
+    Sending a couple of newlines terminates that stale line — the master
+    discards it as an unknown command and resets the buffer — so the header
+    that follows is parsed cleanly. Then drop whatever the master echoed back.
+    """
+    ser.write(b"\n\n")
+    ser.flush()
+    time.sleep(0.3)
+    ser.reset_input_buffer()
 
 
 def drain_json(ser, seconds: float):
@@ -110,24 +145,77 @@ def xmodem_send(ser, image: bytes):
     raise IOError("EOT not ACKed")
 
 
+BOOT_REGION_SIZE = 16 * 1024   # bootloader region; an OTABL image must fit it
+
+
+def flash_region(ser, prefix: str, node: int, image: bytes, label: str):
+    """Run one region transfer: send the '<prefix>,...' header then XMODEM the
+    image. prefix is 'OTA' (app) or 'OTABL' (bootloader). Exits on failure."""
+    crc = binascii.crc32(image) & 0xFFFFFFFF
+    print(f"\n=== {label} ===")
+    print(f"size   : {len(image)} bytes")
+    print(f"crc32  : 0x{crc:08x}")
+    print(f"node   : {node}")
+
+    # Flush any partial line left by a prior aborted transfer, otherwise the
+    # master may eat this header (see flush_master_line_buffer).
+    flush_master_line_buffer(ser)
+    header = f"{prefix},{node},{len(image)},{crc:08x}\n"
+    print(f"-> {header.strip()}")
+    ser.write(header.encode())
+    ser.flush()
+
+    # The master prints a JSON 'start', enters update mode + pings the target,
+    # then begins XMODEM (sends 'C'). xmodem_send waits for that 'C'.
+    try:
+        xmodem_send(ser, image)
+    except Exception as e:
+        print(f"\nTRANSFER FAILED ({label}): {e}")
+        drain_json(ser, 1.0)
+        sys.exit(1)
+
+    # Master verifies CRC on the node, commits, and reports.
+    print("waiting for master result...")
+    drain_json(ser, 3.0)
+
+
+def read_bin(path: str, what: str) -> bytes:
+    with open(path, "rb") as f:
+        data = f.read()
+    if not data:
+        sys.exit(f"empty {what} image: {path}")
+    return data
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Flash an APM32 slave over CAN via the ESP32 master.")
-    ap.add_argument("image", help="application .bin (built with WITH_BOOTLOADER=ON, linked at 0x08004000)")
+    ap = argparse.ArgumentParser(
+        description="Flash APM32 slave firmware (app and/or bootloader) over CAN via the ESP32 master.")
+    ap.add_argument("image", nargs="?",
+                    help="application .bin (back-compat positional; same as --app)")
+    ap.add_argument("--app", help="application .bin (WITH_BOOTLOADER=ON, linked at 0x08004000)")
+    ap.add_argument("--bootloader", help="bootloader .bin (dc_motor_bootloader.bin, 0x08000000, <= 16 KB)")
     ap.add_argument("--port", required=True, help="master UART, e.g. /dev/cu.usbserial-XXXX")
     ap.add_argument("--node", type=int, required=True, help="target node id (1-6)")
     ap.add_argument("--baud", type=int, default=115200)
     args = ap.parse_args()
 
-    with open(args.image, "rb") as f:
-        image = f.read()
-    if not image:
-        sys.exit("empty image")
-    crc = binascii.crc32(image) & 0xFFFFFFFF
+    app_path = args.app or args.image
+    boot_path = args.bootloader
+    if not app_path and not boot_path:
+        ap.error("nothing to flash: give an app image (positional or --app) and/or --bootloader")
+    if args.app and args.image:
+        ap.error("pass the app image once: either positional or --app, not both")
 
-    print(f"image  : {args.image}")
-    print(f"size   : {len(image)} bytes")
-    print(f"crc32  : 0x{crc:08x}")
-    print(f"node   : {args.node}")
+    app_image = read_bin(app_path, "application") if app_path else None
+    boot_image = read_bin(boot_path, "bootloader") if boot_path else None
+    if boot_image is not None and len(boot_image) > BOOT_REGION_SIZE:
+        sys.exit(f"bootloader image is {len(boot_image)} bytes, exceeds the "
+                 f"{BOOT_REGION_SIZE}-byte boot region")
+
+    if app_image is not None and boot_image is not None:
+        print("combined update: app first (recoverable), then bootloader.")
+        print("KEEP POWER STABLE during the bootloader phase — a power loss "
+              "while the boot region is being written bricks the node (SWD only).")
 
     # Open WITHOUT asserting DTR/RTS. The bench master is on a CH340 wired
     # TX/RX/GND only (no auto-reset); asserting the control lines on open can
@@ -136,30 +224,28 @@ def main():
     ser = serial.Serial()
     ser.port = args.port
     ser.baudrate = args.baud
-    ser.timeout = 1.0
+    # Forwarding one XMODEM-1K block as ~171 stop-and-wait CAN frames at
+    # 50 kbps takes ~0.9-1.1 s, so a 1.0 s ACK timeout races the master and
+    # the spurious retransmits stalled transfers (the "block 8 wall"). Give
+    # the per-block ACK a comfortable margin instead.
+    ser.timeout = 3.0
     ser.dtr = False
     ser.rts = False
     ser.open()
     time.sleep(0.2)
-    ser.reset_input_buffer()
 
-    header = f"OTA,{args.node},{len(image)},{crc:08x}\n"
-    print(f"-> {header.strip()}")
-    ser.write(header.encode())
-    ser.flush()
+    # Order matters: flash the APPLICATION first. After it, the node has a new
+    # app + the old (still valid) bootloader — a safe state. Then flash the
+    # BOOTLOADER, the only step with a brick window.
+    if app_image is not None:
+        flash_region(ser, "OTA", args.node, app_image, f"application  {app_path}")
+        if boot_image is not None:
+            # Let the node finish jumping into the new app before phase B.
+            time.sleep(2.0)
+    if boot_image is not None:
+        flash_region(ser, "OTABL", args.node, boot_image, f"bootloader   {boot_path}")
 
-    # The master prints a JSON 'start', reboots+pings the target, then begins
-    # XMODEM (sends 'C'). xmodem_send waits for that 'C'.
-    try:
-        xmodem_send(ser, image)
-    except Exception as e:
-        print(f"\nTRANSFER FAILED: {e}")
-        drain_json(ser, 1.0)
-        sys.exit(1)
-
-    # Master verifies CRC on the node, commits, and reports.
-    print("waiting for master result...")
-    drain_json(ser, 3.0)
+    print("\ndone.")
 
 
 if __name__ == "__main__":
