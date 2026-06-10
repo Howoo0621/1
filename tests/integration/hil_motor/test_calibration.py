@@ -19,7 +19,7 @@ What this UART suite checks
 
 NOT covered here: the on-bus 0xA7 limit-event frames and the 0xA6 ok=1 result
 frame. Those go out on the CAN bus, not the UART shell — verify them with the
-master / a CAN sniffer (see tests/python/hil_master). This suite proves the
+master / a CAN sniffer (see tests/integration/hil_master). This suite proves the
 end state the operator cares about (map valid + persisted) without a CAN
 adapter.
 

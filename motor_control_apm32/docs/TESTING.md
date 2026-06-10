@@ -40,7 +40,7 @@ so you can't accidentally flash the test image to a shipping unit.
 ```bash
 conda activate apm32-dev
 pip install -r tests/requirements.txt
-cd tests/python/hil_motor
+cd tests/integration/hil_motor
 
 # Smoke + CAN dispatch + motion (rotor free):
 pytest . -m "smoke or can or motion"
@@ -55,7 +55,7 @@ pytest -s
 ### L2‑M08–M13 (this issue, EMBD‑20)
 
 ```bash
-cd tests/python/hil_motor
+cd tests/integration/hil_motor
 
 # M08 trapezoidal profile (rotor free; also capture a scope trace of PWM/current):
 pytest . -s -m trapezoid
@@ -144,7 +144,7 @@ USART1 doesn't confuse parsers.
   calibration (`calib_ok` + a persisted, CRC‑valid map) over UART. The
   on‑bus `0xA7` limit‑event frames and the `0xA6` ok=1 result frame are
   not visible to this shell — verify those with the master board / a CAN
-  sniffer (`tests/python/hil_master`).
+  sniffer (`tests/integration/hil_master`).
 - **L2‑M10 is not push‑button.** With a free rotor a move just arrives;
   with a locked rotor the stall detector wins. Isolating the 6 s timeout
   needs the operator to keep the shaft gently moving (never still, never

@@ -18,7 +18,7 @@ the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 | `motor_control_apm32/docs/` | [`DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md) (toolchain setup), [`TESTING.md`](motor_control_apm32/docs/TESTING.md) (HIL guide). |
 | `ble_esp32/` | ESP32-C3 master / gateway firmware. |
 | `docs/` | **System-wide docs** spanning both MCUs: [`技术文档.md`](docs/技术文档.md) (combined technical reference, incl. the bring-up / handover checklist in §26), [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook), [`HOST_REPORTING_PROTOCOL.md`](docs/HOST_REPORTING_PROTOCOL.md) (host UART/BLE protocol). |
-| `tests/` | **All tests**, grouped by platform — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `python/` (HIL pytest suites + BLE CLI), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
+| `tests/` | **All tests**, grouped by kind — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `integration/` (HIL pytest suites: `hil_motor` + `hil_master`), `python/` (BLE CLI tool), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
 
 ## Hardware (APM32F103CB node)
 
@@ -121,7 +121,7 @@ cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-test \
       -DBUILD_TEST_FIRMWARE=ON
 cmake --build motor_control_apm32/app/build-test
 
-cd tests/python/hil_motor
+cd tests/integration/hil_motor
 APM32_PORT=/dev/cu.wchusbserial* pytest . -m "smoke or can or motion" # motion moves the motor
 pytest . -s -m manual                                                 # interactive stall test
 ```

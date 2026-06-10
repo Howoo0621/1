@@ -139,7 +139,7 @@ Host-side unit tests (no hardware) for the pure-logic modules live in
 `tests/host/ble/` (repo root) — run `make` there to build and run
 `test_buttons`, `test_lightshow`, `test_ota_bridge` and `test_enum_logic`.
 The interactive BLE/web/iOS test tools live in `tests/python/`, `tests/web/`
-and `tests/ios/`; the master HIL pytest suite is `tests/python/hil_master/`.
+and `tests/ios/`; the master HIL pytest suite is `tests/integration/hil_master/`.
 See `tests/README.md`.
 
 ## 9. Porting to another MCU
