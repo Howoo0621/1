@@ -15,8 +15,9 @@ the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 | `motor_control_apm32/bootloader/` | 16 KB CAN bootloader for firmware-over-CAN updates. |
 | `motor_control_apm32/common/` | Shared, HAL-independent OTA protocol (bootloader + host tests). |
 | `motor_control_apm32/cmake/`, `motor_control_apm32/openocd/`, `motor_control_apm32/tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
-| `motor_control_apm32/docs/` | [`DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md) (toolchain setup), [`TESTING.md`](motor_control_apm32/docs/TESTING.md) (HIL guide), [`FIRMWARE_OVER_CAN.md`](motor_control_apm32/docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook). |
+| `motor_control_apm32/docs/` | [`DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md) (toolchain setup), [`TESTING.md`](motor_control_apm32/docs/TESTING.md) (HIL guide). |
 | `ble_esp32/` | ESP32-C3 master / gateway firmware. |
+| `docs/` | **System-wide docs** spanning both MCUs: [`技术文档.md`](docs/技术文档.md) (combined technical reference), [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook), [`HOST_REPORTING_PROTOCOL.md`](docs/HOST_REPORTING_PROTOCOL.md) (host UART/BLE protocol). |
 | `tests/` | **All tests**, grouped by platform — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `python/` (HIL pytest suites + BLE CLI), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
 | `交接规格书.md` | Handover specification (Chinese). |
 
@@ -62,9 +63,9 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
 - **Firmware-over-CAN updates** — a 16 KB second-stage bootloader lets the ESP32 master
   push new application images to any slave over the CAN bus (host → master UART via
   XMODEM-1K → CAN). Calibration is preserved. Architecture:
-  [`FIRMWARE_OVER_CAN.md`](motor_control_apm32/docs/FIRMWARE_OVER_CAN.md); operator
+  [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md); operator
   runbook for flashing one board or the whole bus:
-  [`FLASHING_ALL_BOARDS_OVER_CAN.md`](motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md).
+  [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md).
 
 ## Build
 
@@ -92,8 +93,8 @@ The default build links the app at `0x08004000` to run behind the CAN bootloader
 ```
 After that, the app can be updated in the field over CAN, one board at a time or
 across the whole bus — see the operator runbook
-[`motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md`](motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md)
-(architecture in [`FIRMWARE_OVER_CAN.md`](motor_control_apm32/docs/FIRMWARE_OVER_CAN.md)).
+[`docs/FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md)
+(architecture in [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md)).
 
 For a **standalone** image (no bootloader, links at `0x08000000`), build with
 `-DWITH_BOOTLOADER=OFF`; then the all-in-one helper flashes just the app:

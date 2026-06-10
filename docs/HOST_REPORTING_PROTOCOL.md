@@ -376,9 +376,9 @@ OTA,<node>,<size>,<crc32hex>
 #### Behavior
 - The master reboots node `<node>` into its CAN bootloader (CONFIG `ext_cmd=0xB0`),
   pings until it answers, then relays the image to it over CAN. See
-  `motor_control_apm32/docs/FIRMWARE_OVER_CAN.md` and `motor_control_apm32/tools/ota_flash.py`.
+  `docs/FIRMWARE_OVER_CAN.md` and `motor_control_apm32/tools/ota_flash.py`.
   Step-by-step operator runbook (one board or the whole bus):
-  `motor_control_apm32/docs/FLASHING_ALL_BOARDS_OVER_CAN.md`.
+  `docs/FLASHING_ALL_BOARDS_OVER_CAN.md`.
 - During the XMODEM transfer the host UART carries the **binary** stream, so the
   master emits `progress` only over BLE; `start` / `done` / `error` go to both.
 
