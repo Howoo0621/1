@@ -52,6 +52,32 @@ pytest . -s -m manual
 pytest -s
 ```
 
+### L2‑M08–M13 (this issue, EMBD‑20)
+
+```bash
+cd tests/python/hil_motor
+
+# M08 trapezoidal profile (rotor free; also capture a scope trace of PWM/current):
+pytest . -s -m trapezoid
+
+# M13 bounded CAN move + return (rotor free, must be calibrated):
+pytest . -m "can and motion" -k validate
+
+# M11 calibration + power-cycle persistence (rotor free; you power-cycle on prompt):
+pytest . -s -m calib
+
+# M12 current vs multimeter (you set a steady load and type the meter reading):
+pytest . -s -m current
+
+# M09 stall + M10 timeout (interactive, you manipulate the shaft):
+pytest . -s -m "stall or timeout_fault"
+```
+
+Each test prints the **measured** value (peak velocity, time‑to‑fault,
+calibration span/drift, current deviation, displacement) — never a bare
+PASS/FAIL. Save the pytest stdout and the M08 oscilloscope screenshot as the
+evidence attachments the issue asks for.
+
 Override the serial port if autodetect picks the wrong one:
 
 ```bash
@@ -74,8 +100,15 @@ APM32_PORT=/dev/cu.wchusbserial5B7E0078091 pytest
 | `test_motor_sweep.py::test_position_target_reached` | motion | For each target in `SWEEP_POINTS`, reach `ARRIVED` within tolerance. |
 | `test_motor_sweep.py::test_full_sweep_round_trip` | motion | Forward + reverse full sweep, exercises both directions. |
 | `test_motor_sweep.py::test_monotonic_progress` | motion | Angle increases monotonically during a forward MOVE (no jitter‑driven reversals). |
-| `test_stall.py::test_stall_protection_trips` | stall, manual | With rotor locked, fault latches as STALL or OVERCURRENT within ≤2.5 s. |
-| `test_stall.py::test_fault_clears_and_motion_resumes` | stall, manual | `FAULT_CLR` re‑enables motion after a stall. |
+| `test_stall.py::test_stall_protection_trips` | stall, manual | (L2‑M09) With rotor locked, fault latches as STALL or OVERCURRENT within ≤2.5 s. |
+| `test_stall.py::test_fault_clears_and_motion_resumes` | stall, manual | (L2‑M09) `FAULT_CLR` re‑enables motion after a stall. |
+| `test_trapezoid.py::test_trapezoidal_profile_respects_limits` | trapezoid, motion | (L2‑M08) Reconstructs shaft velocity/accel from MT6701 telemetry; peak vel ≤120 dps, accel ≤360 dps², no overshoot past dead‑band. |
+| `test_timeout.py::test_command_timeout_latches_and_clears` | timeout_fault, manual | (L2‑M10) A move kept RUNNING (operator slips the shaft) latches `MOTOR_FAULT_TIMEOUT` at ~6 s; `FAULT_CLR` recovers. |
+| `test_calibration.py::test_calibration_completes_via_can_config` | calib, manual | (L2‑M11) `CAN_CFG A5…` sweep sets `calib_ok`; raw limit span is plausible. |
+| `test_calibration.py::test_calibration_persists_across_power_cycle` | calib, manual | (L2‑M11) Stored map (cal_min/max/span) unchanged across a power cycle — CRC‑valid Flash record reloaded. |
+| `test_current.py::test_current_at_rest_near_zero` | current | (L2‑M12) De‑energised `current_ma` baseline ≤150 mA. |
+| `test_current.py::test_current_matches_multimeter` | current, manual | (L2‑M12) `current_ma` within ±10 % of a series multimeter at a steady load. |
+| `test_validate_move.py::test_bounded_can_move_and_return` | can, motion | (L2‑M13) Bounded CAN_CTRL move out + back, rotor displaces and returns, no fault latched. |
 
 ## 4. UART debug shell reference
 
@@ -87,7 +120,7 @@ USART1 doesn't confuse parsers.
 |---|---|---|
 | `PING` | `[TS] PONG` | Liveness probe. |
 | `HELP` | `[TS] commands: ...` | List supported verbs. |
-| `STATUS` | `[TS] STATUS k=v ...` | One line of K=V tokens. Schema in `conftest.py`. |
+| `STATUS` | `[TS] STATUS k=v ...` | One line of K=V tokens. Base fields in `test_smoke.py`. Adds `ipropi_raw`, `current_ma` (L2‑M12), and `cal_min_x100`/`cal_max_x100`/`cal_span_x100` (the stored MT6701 limit map, centi‑degrees, for L2‑M11 persistence). |
 | `MOVE <angle_x100> [speed]` | `[TS] OK MOVE dispatched` | Closed‑loop position command. Angle in centidegrees. |
 | `STOP` | `[TS] OK STOP dispatched` | Emergency stop. |
 | `CALIB` | `[TS] OK CALIB started` | Start the auto‑calibration sweep directly (`CalibrationStart()`). Rotor must be free. |
@@ -107,6 +140,15 @@ USART1 doesn't confuse parsers.
 - **Calibration data persistence.** Tests assume the slave was
   calibrated at least once. Run `MOVE` after `CALIB` if a fresh device
   is connected.
+- **No CAN report‑frame observation.** L2‑M11 checks the *end state* of
+  calibration (`calib_ok` + a persisted, CRC‑valid map) over UART. The
+  on‑bus `0xA7` limit‑event frames and the `0xA6` ok=1 result frame are
+  not visible to this shell — verify those with the master board / a CAN
+  sniffer (`tests/python/hil_master`).
+- **L2‑M10 is not push‑button.** With a free rotor a move just arrives;
+  with a locked rotor the stall detector wins. Isolating the 6 s timeout
+  needs the operator to keep the shaft gently moving (never still, never
+  arriving), so the test is `manual`.
 
 ## 6. References
 

@@ -25,7 +25,8 @@ tests/
 All tools speak the current gateway protocol: BLE service `0xFFE0`
 (TX notify `0xFFE1`, RX write `0xFFE2`), device name `VeryFun BLE`,
 heights `0–254` over 6 motors, JSON actions (`query`/`estop`/`calibrate`)
-plus CSV motion and `CFG` lines. See `交接规格书.md` for the full spec.
+plus CSV motion and `CFG` lines. See [`docs/技术文档.md`](../docs/技术文档.md)
+(host command set §19, reporting §20, bring-up checklist §26) for the full spec.
 
 ## Host C unit tests (no hardware, CI-safe)
 
