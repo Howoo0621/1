@@ -144,6 +144,23 @@ class DebugShell:
         cmd = " ".join(["CAN_" + verb.upper(), *map(str, args)])
         return self.send(cmd, timeout=timeout)[0]
 
+    def calibrate(self, *, timeout: float = 1.0) -> ShellReply:
+        """Kick off calibration through the production CAN CONFIG path
+        (ext_cmd 0xA5 == CAN_CONFIG_CMD_CALIBRATE), the same branch a real
+        master broadcast hits — not the bare CALIB shortcut."""
+        return self.can("cfg", f"{CAN_CONFIG_CMD_CALIBRATE:02X}", 0, 0, 0,
+                        timeout=timeout)
+
+    def current_ma_avg(self, *, samples: int = 12,
+                       gap: float = 0.05) -> tuple[float, list[int]]:
+        """Average the firmware's current_ma reading over several STATUS
+        snapshots (the per-tick ADC read is noisy). Returns (mean, raw list)."""
+        vals: list[int] = []
+        for _ in range(samples):
+            vals.append(self.status()["current_ma"])
+            time.sleep(gap)
+        return (sum(vals) / len(vals), vals)
+
     # ----- polling helpers ----------------------------------------------
 
     def wait_for(self, predicate, *, timeout: float = 5.0,
@@ -175,10 +192,24 @@ class DebugShell:
 # --------------------------------------------------------------------------- #
 
 
+ANGLE_CALIB_MIN_DEG = 0.0     # ANGLE_CALIB_MIN_DEG in app_config.h
+ANGLE_CALIB_MAX_DEG = 75.0    # ANGLE_CALIB_MAX_DEG in app_config.h
 ANGLE_OP_MIN_DEG = 1.5        # ANGLE_CALIB_MIN_DEG + ANGLE_LIMIT_MARGIN_REV_DEG
 ANGLE_OP_MAX_DEG = 71.5       # ANGLE_CALIB_MAX_DEG - ANGLE_LIMIT_MARGIN_FWD_DEG
 POSITION_TOLERANCE_DEG = 1.5  # POSITION_TOLERANCE in app_config.h
+POSITION_ARRIVE_DEADBAND_DEG = 0.3   # POSITION_ARRIVE_DEADBAND in app_config.h
 STALL_TRIP_MS = 500           # STALL_CURRENT_TRIP_MS
+
+# Trajectory profile limits (app_config.h) — the M08 pass/fail thresholds.
+TRAJ_MAX_VEL_DPS = 120.0      # TRAJ_MAX_VEL_DPS
+TRAJ_MAX_ACCEL_DPS2 = 360.0   # TRAJ_MAX_ACCEL_DPS2
+
+# Command-execution watchdog: a move stuck in RUNNING this long faults TIMEOUT.
+DEFAULT_TIMEOUT_MS = 6000     # DEFAULT_TIMEOUT_MS
+
+# CAN CONFIG ext_cmd that starts the limit-sweep calibration (the 0xA5 path).
+CAN_CONFIG_CMD_CALIBRATE = 0xA5
+
 MOTOR_STATUS_IDLE = 0
 MOTOR_STATUS_RUNNING = 1
 MOTOR_STATUS_ARRIVED = 2

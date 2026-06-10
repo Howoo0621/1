@@ -17,9 +17,8 @@ the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 | `motor_control_apm32/cmake/`, `motor_control_apm32/openocd/`, `motor_control_apm32/tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
 | `motor_control_apm32/docs/` | [`DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md) (toolchain setup), [`TESTING.md`](motor_control_apm32/docs/TESTING.md) (HIL guide). |
 | `ble_esp32/` | ESP32-C3 master / gateway firmware. |
-| `docs/` | **System-wide docs** spanning both MCUs: [`技术文档.md`](docs/技术文档.md) (combined technical reference), [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook), [`HOST_REPORTING_PROTOCOL.md`](docs/HOST_REPORTING_PROTOCOL.md) (host UART/BLE protocol). |
+| `docs/` | **System-wide docs** spanning both MCUs: [`技术文档.md`](docs/技术文档.md) (combined technical reference, incl. the bring-up / handover checklist in §26), [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook), [`HOST_REPORTING_PROTOCOL.md`](docs/HOST_REPORTING_PROTOCOL.md) (host UART/BLE protocol). |
 | `tests/` | **All tests**, grouped by platform — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `python/` (HIL pytest suites + BLE CLI), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
-| `交接规格书.md` | Handover specification (Chinese). |
 
 ## Hardware (APM32F103CB node)
 
