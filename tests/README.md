@@ -8,10 +8,12 @@ tests/
 ├── host/                # C unit tests — run on the host CPU, no hardware
 │   ├── ble/             #   ESP32 gateway logic: buttons, lightshow, ota_bridge, enum_logic
 │   └── motor/           #   APM32 logic: OTA protocol state machine, sensor-error logic
-├── python/              # python tools & pytest HIL suites
-│   ├── ble_test.py      #   interactive BLE client (bleak), scans for "VeryFun"
+├── integration/         # pytest HIL suites (bench hardware required)
+│   ├── pytest.ini       #   shared config (collects both suites)
 │   ├── hil_motor/       #   APM32 slave HIL — UART debug shell (-DBUILD_TEST_FIRMWARE=ON)
-│   └── hil_master/      #   ESP32-C3 gateway HIL — observes UART0 console
+│   └── hil_master/      #   ESP32-C3 gateway HIL — UART0 console + BLE (bleak)
+├── python/              # standalone python tools (not pytest)
+│   └── ble_test.py      #   interactive BLE client (bleak), scans for "VeryFun"
 ├── web/                 # browser test apps
 │   ├── web_ble_test.html  # direct Web Bluetooth dashboard (Chrome/Edge; Bluefy on iOS)
 │   ├── index.html         # websocket dashboard, pairs with web_gateway.py
@@ -44,7 +46,7 @@ isolation. They are complementary, not duplicates.
 ```bash
 conda activate apm32-dev          # or any env with the deps
 pip install -r tests/requirements.txt
-cd tests/python
+cd tests/integration
 
 pytest hil_motor -m "smoke or can or motion"   # APM32 slave (APM32_PORT=... to pin the port)
 pytest hil_motor -s -m manual                  # interactive stall test
@@ -53,7 +55,7 @@ pytest                                         # both suites
 ```
 
 Both suites skip cleanly when no board is connected. Suite-specific setup is
-in `python/hil_master/README.md` and `motor_control_apm32/docs/TESTING.md`.
+in `integration/hil_master/README.md` and `motor_control_apm32/docs/TESTING.md`.
 
 ## Manual / interactive tools
 
@@ -63,7 +65,7 @@ in `python/hil_master/README.md` and `motor_control_apm32/docs/TESTING.md`.
   `python tests/web/web_gateway.py` bridges the gateway's UART to
   `ws://localhost:8765`, then open `index.html`. Runs in simulation mode if
   no serial port is found.
-- **`python/ble_test.py`** — `python tests/python/ble_test.py`, headless BLE
-  client for scripted checks.
+- **`python/ble_test.py`** — `python tests/python/ble_test.py`, interactive BLE
+  client for manual checks.
 - **`ios/`** — complete Xcode project (`DCMotorBLE.xcodeproj`): open, set your
   signing team, ⌘R onto an iPhone. Deploy guide in `ios/README.md`.

@@ -23,7 +23,7 @@ This covers the L2-B01–B07 items of EMBD-21 (B08 was done earlier).
 ## Run
 
 ```bash
-cd tests/python/hil_master
+cd tests/integration/hil_master
 pip install -r ../../requirements.txt
 
 # UART checks (auto-detects a USB-serial port, skipping the APM32 'wchusbserial'):
