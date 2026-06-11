@@ -281,7 +281,18 @@ enum LoopMode: String {
             return false
         }
         let data = (s + "\n").data(using: .utf8)!
-        p.writeValue(data, for: rx, type: rx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
+        // Prefer a write-WITH-response. CoreBluetooth silently truncates a
+        // write-without-response to the negotiated ATT-MTU payload (often only
+        // ~20–24 B right after connecting). That let short JSON commands
+        // (query/estop/calibrate, <24 B) through while quietly clipping the
+        // longer motion CSV (~38 B) and `CFG` (~27 B) lines — so the motor never
+        // moved and config never applied. A with-response write is delivered as
+        // a proper (segmented as needed) GATT write up to 512 B and is ack'd.
+        // FFE2 advertises WRITE, so fall back to without-response only if it
+        // somehow lacks that property.
+        let writeType: CBCharacteristicWriteType =
+            rx.properties.contains(.write) ? .withResponse : .withoutResponse
+        p.writeValue(data, for: rx, type: writeType)
         log("发送", s)
         return true
     }
@@ -566,6 +577,9 @@ extension BLE: CBCentralManagerDelegate, CBPeripheralDelegate {
             // "未知设备" noise so the scan sheet stays readable.
             guard let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? p.name,
                   !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            // Only show the motor gateways: keep names containing "BLE"
+            // (case-insensitive), e.g. "VeryFun BLE".
+            guard name.range(of: "BLE", options: .caseInsensitive) != nil else { return }
             let d = Dev(p: p, name: name, rssi: RSSI)
             if let i = self.devs.firstIndex(where: { $0.id == d.id }) {
                 // Avoid churning the scan sheet on every advertisement: only

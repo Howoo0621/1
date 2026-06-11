@@ -88,6 +88,14 @@ static bool queue_completed = false;
 /** @brief Maximum wait time per motor (milliseconds); exceeding it skips the motor. */
 #define MOTOR_WAIT_TIMEOUT_MS 10000
 
+/** @brief Settle time (milliseconds) after dispatching a motor before a STALLED
+ * status is honored. A node that stalled on the PREVIOUS command keeps reporting
+ * ERROR in its periodic feedback until it processes the new command; one such
+ * stale frame arriving just after dispatch must not skip the brand-new task.
+ * The slave cannot genuinely re-stall before ~800 ms (300 ms recovery grace +
+ * 500 ms trip window), so 200 ms only filters stale reports. */
+#define MOTOR_STALL_SETTLE_MS 200
+
 typedef struct {
     float forward_raw;
     float reverse_raw;
@@ -654,6 +662,16 @@ void gateway_update_motor_queue(void)
         start_next_motor();
     } 
     else if (status == MOTOR_STATUS_STALLED) {
+        // Discard STALLED reports inside the settle window: they are stale frames
+        // from the previous command's fault, not a verdict on this dispatch.
+        // Reset back to RUNNING (the dispatch state) so only a frame received
+        // AFTER the window — the slave's verdict on the new command — counts;
+        // the slave re-reports its true status every report period anyway.
+        motor_wait_timeout += CONTROL_LOOP_MS;
+        if (motor_wait_timeout < MOTOR_STALL_SETTLE_MS) {
+            motor_status[motor_id - 1] = MOTOR_STATUS_RUNNING;
+            return;
+        }
         // Motor stalled; skip this task.
         ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_skip\", \"id\":%d, \"msg\":\"Motor stalled\"}\n", motor_id);
         motor_queue[current_motor_index].valid = false;
