@@ -375,7 +375,7 @@ static uint8_t CalibrationRawIsStable(uint16_t rawCount)
         }
     }
     else
-    {
+    {  
         s_calibStableCount = 0U;
     }
 
@@ -733,7 +733,17 @@ static void RunControlLoop(void)
      * 200ms, and stall >=0.8A with the MT6701 absolute angle frozen for 500ms.
      * Reached only outside calibration (which intentionally drives the motor
      * into its mechanical end stops). Angle is the absolute Hall encoder
-     * reading in whole degrees, used purely as a "not moving" indicator. */
+     * reading in whole degrees, used purely as a "not moving" indicator.
+     *
+     * Skip during the startup/kick phase (first STARTUP_PHASE_MS + kick time)
+     * to avoid tripping on the intentional high-current burst that breaks
+     * static friction. Calibration is handled separately (no motor_ctrl_update
+     * involved), so is_startup_phase is only true during motor moves. */
+    if ((s_calibState == CALIB_STATE_IDLE) && s_motor.is_startup_phase)
+    {
+        ControlProtectionSetCommandTimestamp(SystemStateGetUptimeMs());
+    }
+    else
     {
         uint16_t currentMa = AdcServiceReadMotorCurrentMilliAmp();
         uint16_t angleWhole = (nowAngle > 0.0f) ? (uint16_t)nowAngle : 0U;

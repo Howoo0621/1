@@ -112,6 +112,7 @@ void motor_ctrl_init(motor_ctrl_t *ctrl)
     ctrl->min_pwm = DEFAULT_MIN_PWM;
     ctrl->timeout_ms = DEFAULT_TIMEOUT_MS;
     ctrl->startup_counter = 0U;
+    ctrl->kick_counter = 0U;
     ctrl->is_startup_phase = false;
     ctrl->last_angle = 0.0f;
     ctrl->profile_angle = 0.0f;
@@ -193,6 +194,7 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
     ctrl->fault_latched = false;
     ctrl->fault_reason = MOTOR_FAULT_NONE;
     ctrl->startup_counter = 0U;
+    ctrl->kick_counter = 0U;
     ctrl->last_angle = current_angle;
     motor_ctrl_reset_profile(ctrl, current_angle);
 
@@ -347,18 +349,44 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
 
         if (ctrl->is_startup_phase)
         {
-            int startup_pwm = STARTUP_INITIAL_PWM +
-                              (int)(ctrl->startup_counter / CONTROL_LOOP_MS) * STARTUP_PWM_STEP;
-            int max_startup = (int)fabsf(output);
+            int startup_pwm;
+            int pd_mag = (int)fabsf(output);
+            int kick_pwm;
 
-            if (max_startup > ctrl->set_speed)
+            /* Kick phase: short high PWM burst to break static friction.
+             * The kick direction follows the PD output sign so the initial
+             * pulse pushes toward the target. */
+            ctrl->kick_counter += CONTROL_LOOP_MS;
+            kick_pwm = (output < 0.0f) ? -STARTUP_KICK_PWM : STARTUP_KICK_PWM;
+
+            if (ctrl->kick_counter <= STARTUP_KICK_MS)
             {
-                max_startup = ctrl->set_speed;
+                output = (float)kick_pwm;
+                motor_ctrl_set_speed(ctrl, (int)output);
+                ctrl->previous_error = error;
+                ctrl->last_angle = now_angle;
+                return state_changed;
             }
-            if (startup_pwm > max_startup)
+
+            /* After kick: ramp PWM from STARTUP_INITIAL_PWM */
+            startup_pwm = STARTUP_INITIAL_PWM +
+                          (int)((ctrl->startup_counter - STARTUP_KICK_MS) /
+                                CONTROL_LOOP_MS) * STARTUP_PWM_STEP;
+
+            if (pd_mag > ctrl->set_speed)
             {
-                startup_pwm = max_startup;
+                pd_mag = ctrl->set_speed;
             }
+            if (startup_pwm > ctrl->set_speed)
+            {
+                startup_pwm = ctrl->set_speed;
+            }
+
+            if (startup_pwm < pd_mag)
+            {
+                startup_pwm = pd_mag;
+            }
+
             if (output < 0.0f)
             {
                 startup_pwm = -startup_pwm;

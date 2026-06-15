@@ -24,6 +24,7 @@ typedef struct
     int timeout_ms;
 
     uint16_t startup_counter;
+    uint16_t kick_counter;
     bool is_startup_phase;
     float last_angle;
     float profile_angle;
