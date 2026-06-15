@@ -2,7 +2,7 @@
  iPhone 原生 BLE 控制 App（重构优化版）
  1. 结构优化：修复代码堆叠，逻辑清晰。
  2. 交互优化：连接成功后自动收起设备列表，节省屏幕空间。
- 3. 日志优化：支持“全部/发送/接收/系统”筛选，且新消息自动滚动到底部。
+ 3. 日志优化：支持“全部/发送/接收/提示/警告/错误”筛选，新消息自动滚动到底部，可一键暂停滚动。
  */
 
 import SwiftUI
@@ -85,7 +85,7 @@ struct Motor: Identifiable {
 struct Log: Identifiable, Equatable {
     let id = UUID()
     let t = Date()
-    let k: String // 类别：发送, 接收, 提示, 错误
+    let k: String // 类别：发送, 接收, 提示, 警告, 错误
     let m: String
 }
 
@@ -281,7 +281,18 @@ enum LoopMode: String {
             return false
         }
         let data = (s + "\n").data(using: .utf8)!
-        p.writeValue(data, for: rx, type: rx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
+        // Prefer a write-WITH-response. CoreBluetooth silently truncates a
+        // write-without-response to the negotiated ATT-MTU payload (often only
+        // ~20–24 B right after connecting). That let short JSON commands
+        // (query/estop/calibrate, <24 B) through while quietly clipping the
+        // longer motion CSV (~38 B) and `CFG` (~27 B) lines — so the motor never
+        // moved and config never applied. A with-response write is delivered as
+        // a proper (segmented as needed) GATT write up to 512 B and is ack'd.
+        // FFE2 advertises WRITE, so fall back to without-response only if it
+        // somehow lacks that property.
+        let writeType: CBCharacteristicWriteType =
+            rx.properties.contains(.write) ? .withResponse : .withoutResponse
+        p.writeValue(data, for: rx, type: writeType)
         log("发送", s)
         return true
     }
@@ -308,13 +319,105 @@ enum LoopMode: String {
         send(cmd)
     }
 
-    /// Debug one-shot: ask the gateway to emit a SINGLE direct CAN frame to one
-    /// node, bypassing its motion queue/scheduler (no timeout/stall tracking,
-    /// no retry). Use to check whether a node acts on exactly one command.
-    func oneShot(motorId: Int, height: Double) {
-        send("ONESHOT,\(motorId),\(Int(height))")
+    // MARK: - 下发监督：确保每个电机都收到指令并到位，未到位自动重发
+    /// 到位容差（高度 0~254）。从机到位死区 0.3° ≈ 1~2 个高度单位，
+    /// 加上角度→高度换算的舍入，8 已足够宽松且仍有意义（约 3% 行程）。
+    private let arriveTolerance = 8
+    /// 每个电机的最大自动重发次数。
+    private let maxResendAttempts = 3
+    /// 单轮（一个指令队列）的兜底等待时间，按本轮电机数缩放：主控对每个电机
+    /// 最多等 10s 到位 + 1.5s 启动间隔。提前收到 queue_complete 立即结束等待；
+    /// 超时过短会在队列还在跑时就重发、把队列清掉，宁可放宽。
+    private func roundTimeout(motorCount: Int) -> Double {
+        Double(motorCount) * 12.0 + 5.0
     }
 
+    @Published var dispatchStatus = ""
+    private var superviseTask: Task<Void, Never>?
+    private var superviseTargets: [Int: Int] = [:]
+    private var superviseAttempts: [Int: Int] = [:]
+    private var lastHeights: [Int: Int] = [:]
+    private var queueStarted = false
+    private var queueFinished = false
+
+    /// 下发运动指令并监督执行：先发全量 6 电机指令，队列结束后核对每个
+    /// 电机上报的高度，对未到位的电机逐个重发单电机指令（等效于原 单发），
+    /// 直到全部到位或重试用尽。
+    func dispatchAll(heights: [Double], ts: String, limit: String) {
+        guard connected else {
+            alarm("未连接", "请先连接设备", true)
+            return
+        }
+        superviseTask?.cancel()
+        superviseTargets = Dictionary(uniqueKeysWithValues: (1...6).map { ($0, Int(heights[$0 - 1])) })
+        superviseAttempts = [:]
+        queueStarted = false
+        queueFinished = false
+        dispatchStatus = "已下发，等待全部电机到位…"
+        move(heights: heights, ts: ts, limit: limit)
+        superviseTask = Task { [weak self] in
+            await self?.superviseDispatch(limit: limit)
+        }
+    }
+
+    func cancelSupervision(_ reason: String = "") {
+        superviseTask?.cancel()
+        superviseTask = nil
+        if !reason.isEmpty {
+            dispatchStatus = reason
+            log("提示", reason)
+        }
+    }
+
+    private func laggards() -> [Int] {
+        superviseTargets.compactMap { id, target in
+            guard let h = lastHeights[id] else { return id } // 从未上报 = 未到位
+            return abs(h - target) > arriveTolerance ? id : nil
+        }.sorted()
+    }
+
+    private func superviseDispatch(limit: String) async {
+        var motorsInRound = superviseTargets.count
+        while !Task.isCancelled {
+            // 等待当前指令队列结束（queue_complete / 指令被拒绝的 error / 超时兜底）
+            var waited = 0.0
+            let timeout = roundTimeout(motorCount: motorsInRound)
+            while !queueFinished && waited < timeout && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                waited += 0.5
+            }
+            if Task.isCancelled { return }
+
+            let missing = laggards()
+            if missing.isEmpty {
+                dispatchStatus = "全部电机已到位"
+                log("提示", "下发运动指令完成：全部电机已到位")
+                return
+            }
+            guard let m = missing.first(where: { (superviseAttempts[$0] ?? 0) < maxResendAttempts }) else {
+                let failed = missing.map { "0\($0)" }.joined(separator: ", ")
+                dispatchStatus = "节点 \(failed) 未到位（重发已达上限）"
+                alarm("运动指令未完成", "节点 \(failed) 多次重发后仍未到位，请检查供电、堵转或标定", true)
+                return
+            }
+            superviseAttempts[m, default: 0] += 1
+            let attempt = superviseAttempts[m] ?? 0
+            dispatchStatus = "节点 0\(m) 未到位，自动重发（第 \(attempt)/\(maxResendAttempts) 次）"
+            log("提示", "节点 0\(m) 未到位（目标 \(superviseTargets[m] ?? -1)），自动重发")
+            queueStarted = false
+            queueFinished = false
+            motorsInRound = 1
+            moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
+            // 自动化"快速点两次"：旧版从机固件在静摩擦启动段约 500ms 会误判
+            // 堵转停机；约 400ms 后再发一次同目标指令，落在电机已动起来、
+            // 检测窗口被重置的时机，等效于人工验证有效的双击。同目标幂等，
+            // 对已修复的固件无副作用。
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if Task.isCancelled { return }
+            moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
+        }
+    }
+    
     private func resetCalibTrack() {
         calibTrack.removeAll()
         calibPanelRows = (1...6).map {
@@ -419,6 +522,7 @@ enum LoopMode: String {
     
     // 标定指令封装
     func calibrate() {
+        cancelSupervision()
         guard send("{\"action\":\"calibrate\"}") else { return }
         resetCalibTrack()
         alarm("系统提示", "自动标定已启动，请等待各节点完成并保存", false)
@@ -438,6 +542,8 @@ enum LoopMode: String {
     
     func alarm(_ t: String, _ m: String, _ bad: Bool) {
         alarmTitle = t; alarmMsg = m; alarmBad = bad
+        // 错误同时写入通信日志，便于按类别筛选回溯
+        if bad { log("错误", "\(t)：\(m.replacingOccurrences(of: "\n", with: "，"))") }
     }
     
     func recv(_ s: String) {
@@ -497,9 +603,17 @@ enum LoopMode: String {
             alarm("标定超时", (j["msg"] as? String) ?? "标定在限定时间内未完成，请检查机械限位、电源与编码器", true)
             return
         }
+        if st == "queue_retry" {
+            let idTxt = (j["id"] as? Int).map { "节点 0\($0)" } ?? "节点"
+            let attempt = (j["attempt"] as? Int) ?? 0
+            if let id = j["id"] as? Int, let i = motors.firstIndex(where: { $0.id == id }) { motors[i].st = "retrying" }
+            log("警告", "\(idTxt) 堵转，网关自动重发运动指令（第 \(attempt) 次）")
+            return
+        }
         if st == "queue_skip" {
             let idTxt = (j["id"] as? Int).map { "节点 0\($0)" } ?? "节点"
             if let id = j["id"] as? Int, let i = motors.firstIndex(where: { $0.id == id }) { motors[i].st = "stalled" }
+            log("警告", "\(idTxt) 因堵转被跳过：\((j["msg"] as? String) ?? "")")
             alarm("队列跳过", "\(idTxt) 因堵转被跳过：\((j["msg"] as? String) ?? "")", false)
             return
         }
@@ -533,15 +647,45 @@ enum LoopMode: String {
             return
         }
         
+        // 监督轮次跟踪：以本轮指令的 queue_created 为界，丢弃上一队列迟到的
+        // queue_complete，避免监督提前核对并用重发打断正在执行的队列。
+        if st == "queue_created" {
+            queueStarted = true
+            return
+        }
+        if st == "queue_complete" {
+            if queueStarted { queueFinished = true }
+            return
+        }
+
+        // 带 id 的帧是节点周期状态上报（含 status:"error" 的堵转锁存帧，无 msg）。
+        // 它不是指令拒绝，绝不能据此结束监督轮次或弹"未知错误"——否则一个
+        // 堵转锁存的节点每秒一帧就会把刚下发的队列误判为已结束，监督重发
+        // 随即清掉还在执行的队列，表现为"卡在该节点 + 反复未知错误"。
         if let id = j["id"] as? Int,
            let i = motors.firstIndex(where: { $0.id == id }),
            let h = HeightMap.extractHeight(from: j) {
+            let newSt = st ?? "ok"
+            if newSt == "error" && motors[i].st != "error" {
+                log("警告", "节点 0\(id) 上报故障状态（可能堵转）")
+            }
             motors[i].pos = HeightMap.displayText(h)
-            motors[i].st = st ?? "ok"
+            motors[i].st = newSt
+            lastHeights[id] = h
+            return
         }
-        
-        // 错误处理
-        if st == "error" || st == "estop_triggered" {
+
+        if st == "estop_triggered" {
+            queueFinished = true
+            alarm("系统警告", (j["msg"] as? String) ?? "急停已触发", true)
+            return
+        }
+
+        // 不带 id 的 error = 指令级错误。建队前到达的（相邻限幅、时间戳过期等
+        // 拒绝）结束本轮，让监督立即核对；队列执行中的（如单帧 CAN 发送失败）
+        // 不结束本轮。
+        if st == "error" {
+            if !queueStarted { queueFinished = true }
             alarm("系统警告", (j["msg"] as? String) ?? "未知错误", true)
         }
     }
@@ -573,6 +717,9 @@ extension BLE: CBCentralManagerDelegate, CBPeripheralDelegate {
             // "未知设备" noise so the scan sheet stays readable.
             guard let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? p.name,
                   !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            // Only show the motor gateways: keep names containing "BLE"
+            // (case-insensitive), e.g. "VeryFun BLE".
+            guard name.range(of: "BLE", options: .caseInsensitive) != nil else { return }
             let d = Dev(p: p, name: name, rssi: RSSI)
             if let i = self.devs.firstIndex(where: { $0.id == d.id }) {
                 // Avoid churning the scan sheet on every advertisement: only
@@ -599,6 +746,7 @@ extension BLE: CBCentralManagerDelegate, CBPeripheralDelegate {
         Task { @MainActor in
             self.connected = false
             self.state = "已断开"
+            self.cancelSupervision()
             self.alarm("设备断开", error?.localizedDescription ?? "BLE 链接已失效", true)
         }
     }
@@ -633,6 +781,7 @@ extension BLE: CBCentralManagerDelegate, CBPeripheralDelegate {
 struct ContentView: View {
     @StateObject var ble = BLE()
     @State private var logFilter = "全部"
+    @State private var logAutoScroll = true
     
     // 控制参数
     @State private var heights = Array(repeating: 127.0, count: 6)
@@ -812,7 +961,7 @@ struct ContentView: View {
     private func motorStatusColor(_ status: String) -> Color {
         switch status {
         case "stalled", "error", "sensor_error", "estop_triggered": return Theme.signal
-        case "calibrating", "running": return Theme.signal
+        case "calibrating", "running", "retrying": return Theme.signal
         case "arrived": return Theme.ok
         default: return Theme.mut
         }
@@ -912,12 +1061,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     ForEach(0..<6) { i in
-                        MotorSliderRow(
-                            index: i,
-                            height: $heights[i],
-                            onSend: { ble.moveSingle(motorId: i + 1, height: heights[i], ts: ts, limit: lim) },
-                            onOneShot: { ble.oneShot(motorId: i + 1, height: heights[i]) }
-                        )
+                        MotorSliderRow(index: i, height: $heights[i])
                     }
 
                     HStack(spacing: 10) {
@@ -933,11 +1077,23 @@ struct ContentView: View {
                                 Text("等效于长按主控板 BOOT 键：先急停，再驱动所有节点依次寻找正/反机械极限并保存行程角。请确认机构无遮挡，必要时随时急停。")
                             }
 
-                        Button("下发运动指令") { ble.move(heights: heights, ts: ts, limit: lim) }
+                        Button("下发运动指令") { ble.dispatchAll(heights: heights, ts: ts, limit: lim) }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.roundedRectangle(radius: Theme.rControl))
                             .frame(maxWidth: .infinity)
                             .tint(Theme.ink)
+                    }
+
+                    if !ble.dispatchStatus.isEmpty {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(ble.dispatchStatus == "全部电机已到位" ? Theme.ok : Theme.signal)
+                                .frame(width: 6, height: 6)
+                            Text(ble.dispatchStatus)
+                                .font(.caption2)
+                                .foregroundColor(Theme.mut)
+                            Spacer()
+                        }
                     }
 
                     memorySection
@@ -948,7 +1104,10 @@ struct ContentView: View {
                     VStack(spacing: 8) {
                         HStack {
                             btnSmall("查询", Theme.ink) { ble.send("{\"action\":\"query\"}") }
-                            btnSmall("急停", Theme.signal) { ble.send("{\"action\":\"estop\"}") }
+                            btnSmall("急停", Theme.signal) {
+                                ble.cancelSupervision("已急停，自动重发已取消")
+                                ble.send("{\"action\":\"estop\"}")
+                            }
                         }
                         Button("发送 CFG 配置") { ble.cfg(cfgDiff, cfgDelay, cfgPwm, cfgTimeout, cfgReport, cfgStart) }
                             .buttonStyle(.bordered)
@@ -1105,24 +1264,47 @@ struct ContentView: View {
         .padding(.top, 8)
     }
 
+    private var filteredLogs: [Log] {
+        logFilter == "全部" ? ble.logs : ble.logs.filter { $0.k == logFilter }
+    }
+
+    private func logTagColor(_ k: String) -> Color {
+        switch k {
+        case "发送": return Theme.ink
+        case "接收": return Theme.ok
+        case "提示": return Theme.mut
+        default: return Theme.signal // 警告 / 错误
+        }
+    }
+
     private var logPanel: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 microLabel("通信日志")
                 Spacer()
-                Picker("筛选", selection: $logFilter) {
-                    ForEach(["全部", "发送", "接收", "提示"], id: \.self) { Text($0) }
+                Button(action: { logAutoScroll.toggle() }) {
+                    Label(logAutoScroll ? "暂停滚动" : "恢复滚动",
+                          systemImage: logAutoScroll ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .pickerStyle(.segmented).frame(width: 180)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(logAutoScroll ? Theme.ink : Theme.signal)
             }
+
+            Picker("筛选", selection: $logFilter) {
+                ForEach(["全部", "发送", "接收", "提示", "警告", "错误"], id: \.self) { Text($0) }
+            }
+            .pickerStyle(.segmented)
 
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(ble.logs.filter { logFilter == "全部" || $0.k == logFilter }) { log in
+                        ForEach(filteredLogs) { log in
                             HStack(alignment: .top) {
                                 Text("[\(log.k)]")
-                                    .foregroundColor(log.k == "发送" ? Theme.ink : log.k == "接收" ? Theme.ok : Theme.signal)
+                                    .foregroundColor(logTagColor(log.k))
                                     .font(.system(size: 10, weight: .bold))
                                 Text(log.m)
                                     .font(.system(size: 11, design: .monospaced))
@@ -1138,9 +1320,16 @@ struct ContentView: View {
                 }
                 .frame(height: 250)
                 .onChange(of: ble.logs.count) { _ in
-                    if let last = ble.logs.last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                    }
+                    guard logAutoScroll, let last = filteredLogs.last else { return }
+                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
+                .onChange(of: logFilter) { _ in
+                    guard let last = filteredLogs.last else { return }
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                }
+                .onChange(of: logAutoScroll) { on in
+                    guard on, let last = filteredLogs.last else { return }
+                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
 
@@ -1235,6 +1424,7 @@ struct ContentView: View {
             ble.alarm("循环测试运行中", "请先停止当前测试", true)
             return nil
         }
+        ble.cancelSupervision() // 循环测试自己掌握节奏，不能让监督重发抢队列
         return (cycles, intervalMs)
     }
 
@@ -1343,28 +1533,15 @@ struct ContentView: View {
 struct MotorSliderRow: View {
     let index: Int
     @Binding var height: Double
-    let onSend: () -> Void
-    let onOneShot: () -> Void
 
     var body: some View {
-        HStack {
-            Text("ID \(index + 1)").font(.caption).foregroundColor(Theme.ink).frame(width: 30)
+        HStack(spacing: 10) {
+            Text("ID \(index + 1)").font(.caption).foregroundColor(Theme.ink).frame(width: 34, alignment: .leading)
             Slider(value: $height, in: 0...254, step: 1).tint(Theme.ink)
             Text(HeightMap.displayText(Int(height)))
                 .font(.system(.caption, design: .monospaced))
                 .foregroundColor(Theme.ink)
                 .frame(width: 92, alignment: .trailing)
-            Button("单发", action: onSend)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.ink)
-                .controlSize(.small)
-            // Debug single-shot: one direct CAN frame, no gateway queue/retry.
-            Button("单帧", action: onOneShot)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.signal)
-                .controlSize(.small)
         }
     }
 }

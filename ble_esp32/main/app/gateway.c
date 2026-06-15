@@ -61,6 +61,7 @@ typedef struct {
     float target_angle;    /**< Target angle. */
     int16_t max_speed;     /**< Maximum speed. */
     bool valid;            /**< Whether this task is valid. */
+    uint8_t retries;       /**< Re-dispatch attempts used (stall recovery / failed CAN send). */
 } motor_task_t;
 
 /** @brief Motor task queue, up to MOTOR_TOTAL_COUNT motors. */
@@ -87,6 +88,22 @@ static bool queue_completed = false;
 
 /** @brief Maximum wait time per motor (milliseconds); exceeding it skips the motor. */
 #define MOTOR_WAIT_TIMEOUT_MS 10000
+
+/** @brief Settle time (milliseconds) after dispatching a motor before a STALLED
+ * status is honored. A node that stalled on the PREVIOUS command keeps reporting
+ * ERROR in its periodic feedback until it processes the new command; one such
+ * stale frame arriving just after dispatch must not skip the brand-new task.
+ * The slave cannot genuinely re-stall before ~800 ms (300 ms recovery grace +
+ * 500 ms trip window), so 200 ms only filters stale reports. */
+#define MOTOR_STALL_SETTLE_MS 200
+
+/** @brief Maximum automatic re-dispatches of one queued task. A slave that
+ * trips its stall detector while breaking static friction from rest recovers
+ * when it receives a fresh motion command (the command re-arms its detector
+ * and restarts the motor with friction already broken), so the gateway
+ * re-issues the command instead of skipping the motor. Also bounds the quick
+ * retry when the dispatch CAN frame itself fails to send. */
+#define MOTOR_DISPATCH_RETRY_MAX 2
 
 typedef struct {
     float forward_raw;
@@ -629,9 +646,23 @@ static void start_next_motor(void)
             data[4] = (speed >> 8) & 0xFF;
             data[5] = speed & 0xFF;
 
-            gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "broadcast_or_command");
+            if (!gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "broadcast_or_command")) {
+                /* The command never reached the bus, so don't mark the motor
+                 * RUNNING and wait out the 10 s arrival timeout: retry on the
+                 * next control tick, then skip the task once retries are spent. */
+                if (motor_queue[i].retries < MOTOR_DISPATCH_RETRY_MAX) {
+                    motor_queue[i].retries++;
+                    current_motor_index = -1;
+                    return;
+                }
+                ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_skip\", \"id\":%d, \"msg\":\"CAN dispatch failed\"}\n",
+                                motor_id);
+                motor_queue[i].valid = false;
+                current_motor_index = -1;
+                continue;
+            }
             motor_status[motor_id - 1] = MOTOR_STATUS_RUNNING;
-            
+
             return;
         }
     }
@@ -674,6 +705,29 @@ void gateway_update_motor_queue(void)
         start_next_motor();
     } 
     else if (status == MOTOR_STATUS_STALLED) {
+        // Discard STALLED reports inside the settle window: they are stale frames
+        // from the previous command's fault, not a verdict on this dispatch.
+        // Reset back to RUNNING (the dispatch state) so only a frame received
+        // AFTER the window — the slave's verdict on the new command — counts;
+        // the slave re-reports its true status every report period anyway.
+        motor_wait_timeout += CONTROL_LOOP_MS;
+        if (motor_wait_timeout < MOTOR_STALL_SETTLE_MS) {
+            motor_status[motor_id - 1] = MOTOR_STATUS_RUNNING;
+            return;
+        }
+        /* A genuine STALLED verdict on this dispatch. Before skipping, re-issue
+         * the motion command: it re-arms the slave's stall detector and
+         * restarts the motor with static friction already broken — the same
+         * recovery a second manual click performs — so a start-from-rest strain
+         * or transient jam completes without user intervention. */
+        if (motor_queue[current_motor_index].retries < MOTOR_DISPATCH_RETRY_MAX) {
+            motor_queue[current_motor_index].retries++;
+            ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_retry\", \"id\":%d, \"attempt\":%d, \"msg\":\"Stalled, re-issuing command\"}\n",
+                            motor_id, motor_queue[current_motor_index].retries);
+            current_motor_index = -1;
+            start_next_motor();  /* re-dispatches this same task: it is the first valid one */
+            return;
+        }
         // Motor stalled; skip this task.
         ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_skip\", \"id\":%d, \"msg\":\"Motor stalled\"}\n", motor_id);
         motor_queue[current_motor_index].valid = false;
@@ -775,6 +829,7 @@ static void execute_gateway_commands(long long ts, float a1, float a2, float a3,
             motor_queue[i].motor_id = i + 1;
             motor_queue[i].target_angle = angles[i];
             motor_queue[i].max_speed = MOTOR_DEFAULT_MAX_SPEED;
+            motor_queue[i].retries = 0;
             motor_queue[i].valid = true;
             task_count++;
         }

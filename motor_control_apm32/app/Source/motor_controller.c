@@ -37,6 +37,7 @@ static void motor_ctrl_enter_fault(motor_ctrl_t *ctrl, float safe_angle, uint8_t
     ctrl->profile_velocity = 0.0f;
     ctrl->is_startup_phase = false;
     ctrl->stall_counter = 0U;
+    ctrl->stall_anchor_angle = safe_angle;
     ctrl->fault_latched = true;
     ctrl->fault_reason = reason;
 }
@@ -108,6 +109,7 @@ void motor_ctrl_init(motor_ctrl_t *ctrl)
     ctrl->set_speed = 0;
     ctrl->actual_pwm = 0;
     ctrl->stall_counter = 0U;
+    ctrl->stall_anchor_angle = 0.0f;
     ctrl->timeout_counter = 0U;
     ctrl->min_pwm = DEFAULT_MIN_PWM;
     ctrl->timeout_ms = DEFAULT_TIMEOUT_MS;
@@ -189,6 +191,7 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
     ctrl->previous_error = 0.0f;
     motor_ctrl_set_speed(ctrl, 0);
     ctrl->stall_counter = 0U;
+    ctrl->stall_anchor_angle = current_angle;
     ctrl->timeout_counter = 0U;
     ctrl->fault_latched = false;
     ctrl->fault_reason = MOTOR_FAULT_NONE;
@@ -261,8 +264,6 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
     float angle_change;
     float pos_err;
     bool state_changed = false;
-    uint16_t stall_threshold;
-    float stall_speed_thresh;
 
     if (ctrl->fault_latched)
     {
@@ -300,9 +301,33 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
         }
     }
 
-    stall_threshold = ctrl->is_startup_phase ? STALL_DETECT_CYCLES_STARTUP : STALL_DETECT_CYCLES;
-    stall_speed_thresh = ctrl->is_startup_phase ? STALL_SPEED_THRESH_STARTUP : STALL_SPEED_THRESH;
     pos_err = ctrl->target_angle - now_angle;
+
+    /* Net-progress stall bookkeeping (replaces a per-cycle speed gate). While
+     * clearly off-target and past the startup ramp, the shaft must make at least
+     * STALL_PROGRESS_DEG of headway within STALL_DETECT_CYCLES; each time it does
+     * we re-anchor and clear the count. A move that keeps advancing — even slowly,
+     * e.g. breaking static friction off a calibration end stop near 0 deg — never
+     * trips; only a shaft truly frozen against a jam runs the count out and latches
+     * MOTOR_FAULT_STALL below. The old gate (angle_change < STALL_SPEED_THRESH)
+     * mis-fired on legitimately slow moves, reporting a false stall in-range. */
+    if (!ctrl->is_startup_phase && (fabsf(pos_err) > POSITION_TOLERANCE))
+    {
+        if (fabsf(now_angle - ctrl->stall_anchor_angle) >= STALL_PROGRESS_DEG)
+        {
+            ctrl->stall_anchor_angle = now_angle;
+            ctrl->stall_counter = 0U;
+        }
+        else
+        {
+            ctrl->stall_counter++;
+        }
+    }
+    else
+    {
+        ctrl->stall_counter = 0U;
+        ctrl->stall_anchor_angle = now_angle;
+    }
 
     if ((fabsf(pos_err) <= POSITION_ARRIVE_DEADBAND) &&
         (fabsf(derivative) < ARRIVE_SPEED_THRESH) &&
@@ -315,22 +340,11 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
         ctrl->profile_velocity = 0.0f;
         state_changed = true;
     }
-    else if (!ctrl->is_startup_phase &&
-             (fabsf(pos_err) > POSITION_TOLERANCE) &&
-             (angle_change < stall_speed_thresh))
+    else if (ctrl->stall_counter > STALL_DETECT_CYCLES)
     {
-        /* Stall = far from target while the MT6701 shaft angle is frozen.
-         * Gate on the actual measured movement (angle_change = |now - last|),
-         * NOT the PD-error derivative: during smooth tracking the error is
-         * near-constant (derivative ~ 0) even though the shaft is moving, and
-         * during the trajectory ramp the advancing profile masks a jam. Using
-         * the encoder delta makes this a true angle-frozen detector. */
-        ctrl->stall_counter++;
-        if (ctrl->stall_counter > stall_threshold)
-        {
-            motor_ctrl_enter_fault(ctrl, now_angle, MOTOR_FAULT_STALL);
-            state_changed = true;
-        }
+        /* No net headway for the whole window while off-target — a real jam. */
+        motor_ctrl_enter_fault(ctrl, now_angle, MOTOR_FAULT_STALL);
+        state_changed = true;
     }
     else if (ctrl->timeout_counter > (uint32_t)ctrl->timeout_ms)
     {
@@ -341,7 +355,6 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
     {
         float output;
 
-        ctrl->stall_counter = 0U;
         output = (ctrl->kp * error) + (ctrl->kd * derivative) +
                  (TRAJ_VEL_FF_GAIN * ctrl->profile_velocity);
 

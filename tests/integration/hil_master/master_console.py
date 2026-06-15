@@ -93,6 +93,13 @@ class MasterConsole:
                 lines.append(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
         return lines
 
+    def readline(self) -> str | None:
+        """Read one decoded line (without the trailing EOL), or None on timeout."""
+        raw = self._ser.readline()
+        if not raw:
+            return None
+        return raw.decode("utf-8", errors="replace").rstrip("\r\n")
+
     def wait_for(self, pattern: str, *, timeout: float = 6.0) -> str | None:
         """Read lines until one matches ``pattern`` (regex). Returns it or None."""
         rx = re.compile(pattern)
