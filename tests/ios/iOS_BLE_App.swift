@@ -1055,6 +1055,11 @@ struct ContentView: View {
                         themedField("动态限幅 (可选)", text: $lim)
                     }
 
+                    Text("单发：经网关队列调度　单帧：直发单条 CAN 帧到该节点（调试，不重试）")
+                        .font(.caption2)
+                        .foregroundColor(Theme.dim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
                     ForEach(0..<6) { i in
                         MotorSliderRow(index: i, height: $heights[i])
                     }
