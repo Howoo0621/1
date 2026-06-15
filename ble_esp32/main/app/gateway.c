@@ -96,10 +96,13 @@ typedef struct {
 } calib_progress_t;
 
 static calib_progress_t s_calib_progress[MOTOR_TOTAL_COUNT];
-static bool  s_calibration_active = false;
-static bool  s_calibration_pending = false;
-static uint32_t s_calibration_started_ms = 0;
-static uint8_t s_calibration_finished_mask = 0;
+/* Shared between the BLE/UART task (which triggers calibration) and the main
+ * loop task (which runs the enum tick and the calibration state machine), so
+ * these must be volatile for cross-task visibility. */
+static volatile bool  s_calibration_active = false;
+static volatile bool  s_calibration_pending = false;
+static volatile uint32_t s_calibration_started_ms = 0;
+static volatile uint8_t s_calibration_finished_mask = 0;
 
 #define CALIBRATION_START_GRACE_MS 50U
 #define CALIBRATION_TIMEOUT_MS 30000U
@@ -152,6 +155,20 @@ static void gateway_request_calibration_broadcast(void)
         return;
     }
 
+    /* Quiesce the node-id enumeration BEFORE touching the bus. This runs in the
+     * BLE/UART task while enum_manager_tick() runs in the main-loop task; until
+     * this hold-off flag is set the main loop keeps firing enum POLL/OFFER/
+     * ASSIGN frames. Left running, that enum traffic — especially the ASSIGN
+     * burst relocating the last-to-converge node — piles into the slaves' 3-deep
+     * RX FIFO at the same instant as the ESTOP + CALIBRATE burst below, and the
+     * busiest node (the one still being relocated, i.e. the highest id / lowest
+     * CAN priority) drops the single un-retried CALIBRATE frame and never
+     * calibrates. Setting the hold-off first makes enum go silent immediately;
+     * the delay below then drains any already-in-flight enum frames. */
+    s_calibration_started_ms = hal_system_get_tick_ms();
+    s_calibration_finished_mask = 0;
+    s_calibration_pending = true;
+
     handle_estop();
     for (int i = 0; i < MOTOR_TOTAL_COUNT; i++) {
         gateway_clear_calib_progress((uint8_t)(i + 1));
@@ -162,7 +179,9 @@ static void gateway_request_calibration_broadcast(void)
      * their bxCAN RX FIFO is only 3 frames deep and is drained from a 10 ms
      * control loop, and the ESTOP triggers an immediate feedback frame from
      * every node. Sending the CALIBRATE back-to-back risks it being dropped
-     * on FIFO overflow, leaving some boards uncalibrated. */
+     * on FIFO overflow, leaving some boards uncalibrated. With enum already
+     * quiesced above, this also lets the slaves drain any leftover enum frames
+     * before the CALIBRATE lands. */
     hal_delay_ms(30);
 
     uint8_t data[8] = {0};
@@ -170,9 +189,10 @@ static void gateway_request_calibration_broadcast(void)
     data[1] = 0x00;
     data[4] = CAN_CONFIG_CMD_CALIBRATE;
     if (gateway_can_send_checked(MASTER_CAN_ID, data, 8, 20, "calibration_broadcast")) {
+        /* Re-stamp from the actual broadcast so the grace/timeout windows in
+         * gateway_process_pending_calibration() measure from when calibration
+         * really started, not from when enum was quiesced above. */
         s_calibration_started_ms = hal_system_get_tick_ms();
-        s_calibration_finished_mask = 0;
-        s_calibration_pending = true;
     } else {
         s_calibration_pending = false;
         s_calibration_active = false;
