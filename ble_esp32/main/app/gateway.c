@@ -893,6 +893,53 @@ static void handle_config(const char *line)
 }
 
 /**
+ * @brief Debug one-shot: send a SINGLE direct CAN control frame to one node,
+ *        bypassing the motion queue/scheduler entirely — no status tracking,
+ *        no arrival/timeout wait, no stall handling, no retry. For diagnosing
+ *        whether a specific node acts on exactly one command. The normal
+ *        motion path queues the move and the scheduler re-drives the node;
+ *        this fires once and forgets. Command format: "ONESHOT,<id>,<height>".
+ *
+ * @param motor_id Target node id (1..MOTOR_TOTAL_COUNT).
+ * @param height   Target height (HEIGHT_CMD_MIN..HEIGHT_CMD_MAX).
+ * @return None.
+ */
+static void handle_oneshot(int motor_id, float height)
+{
+    if (motor_id < 1 || motor_id > MOTOR_TOTAL_COUNT) {
+        ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"oneshot: id out of range\"}\n");
+        return;
+    }
+    if (height < (float)HEIGHT_CMD_MIN || height > (float)HEIGHT_CMD_MAX) {
+        ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"oneshot: height out of range\"}\n");
+        return;
+    }
+
+    float angle = angle_from_height((int)lroundf(height));
+    int16_t speed = MOTOR_DEFAULT_MAX_SPEED;
+
+    /* Same CONTROL frame start_next_motor() builds (base_mode CONTROL +
+     * position sub-mode), addressed to the single target node via data[1], but
+     * sent exactly once and NOT recorded in motor_status[]/motor_queue[], so
+     * gateway_update_motor_queue() never tracks, re-drives, or retries it. */
+    uint8_t data[8] = {0};
+    data[0] = 0x05;
+    data[1] = (uint8_t)motor_id;
+
+    uint16_t pos_raw = (uint16_t)(((angle - ANGLE_CALIB_MIN_DEG) /
+                                    (ANGLE_CALIB_MAX_DEG - ANGLE_CALIB_MIN_DEG)) * 65535.0f);
+    data[2] = (pos_raw >> 8) & 0xFF;
+    data[3] = pos_raw & 0xFF;
+    data[4] = (speed >> 8) & 0xFF;
+    data[5] = speed & 0xFF;
+
+    bool ok = gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "oneshot_single_node");
+    ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"oneshot_sent\", \"id\":%d, "
+                         "\"target\":%.2f, \"ok\":%s}\n",
+                         motor_id, height, ok ? "true" : "false");
+}
+
+/**
  * @brief Process a single line of command text from the host.
  *
  * @param line '\0'-terminated command string; may be a JSON action, CFG configuration, or comma-separated angle command.
@@ -929,6 +976,16 @@ void gateway_process_line(const char *line)
 
     if (strncmp(line, "CFG,", 4) == 0) {
         handle_config(line);
+        return;
+    }
+
+    /* Debug single-shot: one direct CAN frame to one node, no queue/retry. */
+    if (strncmp(line, "ONESHOT,", 8) == 0) {
+        int id = 0;
+        float h = 0.0f;
+        if (sscanf(line, "ONESHOT,%d,%f", &id, &h) == 2) {
+            handle_oneshot(id, h);
+        }
         return;
     }
 

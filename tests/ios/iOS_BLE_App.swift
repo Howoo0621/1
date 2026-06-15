@@ -307,7 +307,14 @@ enum LoopMode: String {
         if !limit.isEmpty { cmd += "," + limit }
         send(cmd)
     }
-    
+
+    /// Debug one-shot: ask the gateway to emit a SINGLE direct CAN frame to one
+    /// node, bypassing its motion queue/scheduler (no timeout/stall tracking,
+    /// no retry). Use to check whether a node acts on exactly one command.
+    func oneShot(motorId: Int, height: Double) {
+        send("ONESHOT,\(motorId),\(Int(height))")
+    }
+
     private func resetCalibTrack() {
         calibTrack.removeAll()
         calibPanelRows = (1...6).map {
@@ -899,10 +906,18 @@ struct ContentView: View {
                         themedField("动态限幅 (可选)", text: $lim)
                     }
 
+                    Text("单发：经网关队列调度　单帧：直发单条 CAN 帧到该节点（调试，不重试）")
+                        .font(.caption2)
+                        .foregroundColor(Theme.dim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
                     ForEach(0..<6) { i in
-                        MotorSliderRow(index: i, height: $heights[i]) {
-                            ble.moveSingle(motorId: i + 1, height: heights[i], ts: ts, limit: lim)
-                        }
+                        MotorSliderRow(
+                            index: i,
+                            height: $heights[i],
+                            onSend: { ble.moveSingle(motorId: i + 1, height: heights[i], ts: ts, limit: lim) },
+                            onOneShot: { ble.oneShot(motorId: i + 1, height: heights[i]) }
+                        )
                     }
 
                     HStack(spacing: 10) {
@@ -1329,6 +1344,7 @@ struct MotorSliderRow: View {
     let index: Int
     @Binding var height: Double
     let onSend: () -> Void
+    let onOneShot: () -> Void
 
     var body: some View {
         HStack {
@@ -1342,6 +1358,12 @@ struct MotorSliderRow: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .tint(Theme.ink)
+                .controlSize(.small)
+            // Debug single-shot: one direct CAN frame, no gateway queue/retry.
+            Button("单帧", action: onOneShot)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(Theme.signal)
                 .controlSize(.small)
         }
     }
