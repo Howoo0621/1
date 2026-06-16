@@ -78,6 +78,11 @@
 #define STALL_DETECT_CYCLES_STARTUP 450U
 #define STALL_SPEED_THRESH 0.2f
 #define STALL_SPEED_THRESH_STARTUP 0.1f
+/* Minimum net shaft headway (deg) that must accumulate within STALL_DETECT_CYCLES
+ * before a stall is declared. The detector tracks PROGRESS, not per-cycle speed,
+ * so a slow-but-moving command (e.g. breaking static friction off a calibration
+ * end stop) does not false-trip; only a shaft truly frozen against a jam does. */
+#define STALL_PROGRESS_DEG 0.5f
 #define ARRIVE_SPEED_THRESH 0.1f
 #define SENSOR_ERROR_THRESHOLD 3U
 #define LED_BLINK_DURATION 5U
@@ -131,6 +136,19 @@
 #define OVERCURRENT_TRIP_MS 200U
 #define STALL_CURRENT_LIMIT_MA 800U
 #define STALL_CURRENT_TRIP_MS 500U
+/* Net shaft headway (CENTI-degrees) the current-based stall must see within
+ * STALL_CURRENT_TRIP_MS or it declares a jam. 0.20 deg over 500 ms = a ~0.4 deg/s
+ * floor: comfortably above MT6701 jitter (~0.04 deg) so a real jam is caught, yet
+ * low enough that any genuine movement clears it (no false stall on slow starts). */
+#define STALL_CURRENT_PROGRESS_CENTIDEG 20U
+/* Grace window (ms) after every motion command during which the current-based
+ * stall detector only re-anchors and never accumulates. A motor restarting from
+ * standstill — typically right after a stall fault was cleared by a new command
+ * — draws near-stall current while breaking away, and must not be re-tripped by
+ * the stale window of the jam it is recovering from. Mirrors the controller's
+ * STARTUP_PHASE_MS startup grace; a jam that persists still trips
+ * STALL_CURRENT_TRIP_MS after the grace ends (worst case 800 ms post-command). */
+#define STALL_RECOVERY_GRACE_MS 300U
 
 #define SUB_MODE_SPEED 0U
 #define SUB_MODE_POSITION 1U
