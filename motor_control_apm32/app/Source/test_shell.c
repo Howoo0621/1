@@ -23,7 +23,7 @@
  *   floating point on the wire. e.g. 4500 -> 45.00 deg.
  */
 
-//#define TEST_BUILD //临时开发测试
+//#define TEST_BUILD 
 
 #ifdef TEST_BUILD
 

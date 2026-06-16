@@ -1,5 +1,5 @@
 {
-  "idf.currentSetup": "/Users/alex/.espressif/v6.0.1/esp-idf",
+  "idf.currentSetup": "C:\\esp\\v6.0.1\\esp-idf",
   "cmake.sourceDirectory": "D:/workspace/my_first_project/puttreal-firmware-apm32/ble_esp32/main",
   "idf.openOcdConfigs": [
     "board/esp32c3-builtin.cfg"
