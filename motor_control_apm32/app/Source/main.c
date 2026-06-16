@@ -375,7 +375,7 @@ static uint8_t CalibrationRawIsStable(uint16_t rawCount)
         }
     }
     else
-    {
+    {  
         s_calibStableCount = 0U;
     }
 
@@ -750,7 +750,17 @@ static void RunControlLoop(void)
      * a slow move — every move's static-friction break-away, which on this motor
      * also draws near-stall current — failed to cross an integer degree within
      * 500ms and tripped a FALSE stall. Centi-degrees + net-progress tracking
-     * (see control_protection.c) make "frozen" mean truly not moving. */
+     * (see control_protection.c) make "frozen" mean truly not moving.
+     *
+     * Skip during the startup/kick phase (first STARTUP_PHASE_MS + kick time)
+     * to avoid tripping on the intentional high-current burst that breaks
+     * static friction. Calibration is handled separately (no motor_ctrl_update
+     * involved), so is_startup_phase is only true during motor moves. */
+    if ((s_calibState == CALIB_STATE_IDLE) && s_motor.is_startup_phase)
+    {
+        ControlProtectionSetCommandTimestamp(SystemStateGetUptimeMs());
+    }
+    else
     {
         uint16_t currentMa = AdcServiceReadMotorCurrentMilliAmp();
         uint16_t angleCenti = (nowAngle > 0.0f) ? (uint16_t)(nowAngle * 100.0f) : 0U;
