@@ -10,6 +10,20 @@
 #include "apm32f10x_can.h"
 #include <math.h>
 
+    // #include "apm32f10x_usart.h"
+
+    // /* Temporary debug print for CAN enum diagnosis. */
+    // static void CanDbgPrint(const char *msg)
+    // {
+    //     const char *p = msg;
+    //     while (*p != '\0')
+    //     {
+    //         while (USART_ReadStatusFlag(USART1, USART_FLAG_TXBE) == RESET) { }
+    //         USART_TxData(USART1, (uint16_t)*p);
+    //         p++;
+    //     }
+    // }
+
 static CAN_RxMessage_T s_pendingRx;
 static uint8_t s_hasPendingRx = 0U;
 static uint8_t s_subMode = 0U;
@@ -46,16 +60,28 @@ static uint8_t  s_ackId      = 0U;   /* id to report in the pending ACK        *
 static uint32_t s_ackDueMs   = 0U;   /* when the pending ACK is due            */
 static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff */
 
-/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32. */
+/* ---- Boot-time tick counter for physical-position enumeration ----
+ * The slave starts counting ticks the moment CAN is ready (boot complete)
+ * and stops when the first ENUM_OFFER arrives. The accumulated tick
+ * value is sent back in the ACK so the master can rank nodes by
+ * power-on order: larger tick = powered earlier = lower id. */
+static uint32_t s_bootTickStart = 0U;  /* SystemTickGetMs() at CAN ready */
+static uint32_t s_waitTick      = 0U;  /* accumulated wait time (ms)     */
+static uint8_t  s_tickRunning   = 0U;  /* 1 = counting                  */
+
+/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=wait_tick LE24. */
 static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
 {
-    uint8_t d[5];
+    uint8_t d[8];
     d[0] = id;
     d[1] = (uint8_t)(uid & 0xFFU);
     d[2] = (uint8_t)((uid >> 8) & 0xFFU);
     d[3] = (uint8_t)((uid >> 16) & 0xFFU);
     d[4] = (uint8_t)((uid >> 24) & 0xFFU);
-    CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 5U);
+    d[5] = (uint8_t)(s_waitTick & 0xFFU);
+    d[6] = (uint8_t)((s_waitTick >> 8) & 0xFFU);
+    d[7] = (uint8_t)((s_waitTick >> 16) & 0xFFU);
+    CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 8U);
 }
 
 /* Schedule an ENUM_ACK for `id` after a backoff, so several boards answering
@@ -105,6 +131,7 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
     /* Roll-call: a provisioned node answers with its id + uid. */
     if (rx->stdID == CAN_STD_ID_ENUM_POLL)
     {
+        //CanDbgPrint("ENUM_RX POLL\r\n");
         uint8_t myId = NodeIdGet();
         if ((myId >= NODE_ID_MIN) && (myId <= NODE_ID_MAX))
         {
@@ -117,10 +144,19 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
      * master confirms it, or relocates it later via ASSIGN on a collision. */
     if (rx->stdID == CAN_STD_ID_ENUM_OFFER)
     {
+        //CanDbgPrint("ENUM_RX OFFER\r\n");
         uint8_t offered = (rx->dataLengthCode >= 1U) ? rx->data[0] : NODE_ID_UNSET;
         if ((NodeIdGet() == NODE_ID_UNSET) &&
             (offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
         {
+            /* Stop the boot-time tick counter: s_waitTick now holds the
+             * number of ms between CAN-ready and the first OFFER, which
+             * the master uses to rank nodes by power-on order. */
+            if (s_tickRunning != 0U)
+            {
+                s_waitTick    = SystemTickGetMs() - s_bootTickStart;
+                s_tickRunning = 0U;
+            }
             NodeIdSet(offered);
             CanServiceScheduleAck(offered);
         }
@@ -131,6 +167,7 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
      * Adopt the new id only if the frame targets our uid. */
     if (rx->stdID == CAN_STD_ID_ENUM_ASSIGN)
     {
+        //CanDbgPrint("ENUM_RX ASSIGN\r\n");
         if (rx->dataLengthCode >= 5U)
         {
             uint8_t  newId  = rx->data[0];
@@ -180,6 +217,15 @@ static void CanPackU16X100(float angle, uint8_t *out)
 
 void CanServiceInit(void)
 {
+    /* Start the boot-time tick counter only once. CanServiceInit() may be
+     * called again from CanServiceCheckBusHealth() after a bus-off recovery,
+     * which must NOT reset the counter. */
+    if (s_tickRunning == 0U && s_waitTick == 0U)
+    {
+        s_bootTickStart = SystemTickGetMs();
+        s_tickRunning   = 1U;
+    }
+
     /* RX is serviced by polling FIFO0 in CanServicePoll()/CanServiceReceiveCommand().
      * Do NOT enable CAN_INT_F0MP here: there is no USBD1_LP_CAN1_RX0_IRQHandler and
      * the NVIC line is left disabled, so enabling it only adds a latent footgun. */

@@ -30,6 +30,8 @@ typedef struct {
 typedef struct {
     uint8_t  id;
     uint32_t uid;
+    uint32_t arrival_ms;
+    uint32_t wait_tick;     /* slave boot-time wait (ms); larger = powered earlier */
 } enum_obs_t;
 
 /** One ENUM_ASSIGN action the master must broadcast (relocate uid -> id). */
@@ -65,3 +67,13 @@ void enum_logic_process(enum_state_t *st,
 
 /** Number of currently-held ids (0..ENUM_MAX_NODES). */
 uint8_t enum_logic_assigned_count(const enum_state_t *st);
+
+/**
+ * Time-based assignment: deduplicate by UID, sort by wait_tick (descending),
+ * then assign id=1..N. Existing assignments are kept stable. Nodes that
+ * disappear for miss_threshold cycles are freed.
+ */
+void enum_logic_process_by_time(enum_state_t *st,
+                                const enum_obs_t *obs, int n_obs,
+                                uint8_t miss_threshold,
+                                enum_plan_t *plan);

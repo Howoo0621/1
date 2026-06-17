@@ -118,3 +118,117 @@ void enum_logic_process(enum_state_t *st,
 
     plan->offer_id = lowest_free(st->holder_uid);
 }
+
+/**
+ * Time-based assignment using slave boot-time wait_tick.
+ *
+ * Flow:
+ *   1. De-duplicate by UID, keep the earliest ACK per UID.
+ *   2. Sort by wait_tick DESCENDING (larger tick = powered earlier = lower id).
+ *   3. Validate existing slots: keep nodes whose claimed id matches.
+ *   4. Assign free ids to new nodes in time-sorted order.
+ *   5. Free nodes that disappear for miss_threshold cycles.
+ */
+void enum_logic_process_by_time(enum_state_t *st,
+                                const enum_obs_t *obs, int n_obs,
+                                uint8_t miss_threshold,
+                                enum_plan_t *plan)
+{
+    /* ---- Step 1: UID de-duplication, keep earliest ACK ---- */
+    enum_obs_t unique[ENUM_MAX_NODES];
+    int n_unique = 0;
+    for (int i = 0; i < n_obs; i++) {
+        int found = -1;
+        for (int k = 0; k < n_unique; k++) {
+            if (unique[k].uid == obs[i].uid) { found = k; break; }
+        }
+        if (found >= 0) {
+            if (obs[i].arrival_ms < unique[found].arrival_ms)
+                unique[found] = obs[i];
+        } else if (n_unique < ENUM_MAX_NODES) {
+            unique[n_unique++] = obs[i];
+        }
+    }
+
+    /* ---- Step 2: Sort by wait_tick DESCENDING ----
+     * Larger tick = CAN ready earlier = powered earlier = lower id.
+     * If both wait_ticks are 0 (legacy slaves), fall back to arrival_ms ASC. */
+    for (int i = 1; i < n_unique; i++) {
+        enum_obs_t key = unique[i];
+        int j = i - 1;
+        while (j >= 0) {
+            bool swap = false;
+            if (key.wait_tick != 0 && unique[j].wait_tick != 0) {
+                /* Both have valid ticks: larger tick first. */
+                swap = (unique[j].wait_tick < key.wait_tick);
+            } else if (key.wait_tick == 0 && unique[j].wait_tick == 0) {
+                /* Neither has tick: fall back to arrival_ms ascending. */
+                swap = (unique[j].arrival_ms > key.arrival_ms);
+            } else {
+                /* One has tick, one doesn't: tick takes priority. */
+                swap = (unique[j].wait_tick == 0 && key.wait_tick != 0);
+            }
+            if (!swap) break;
+            unique[j + 1] = unique[j]; j--;
+        }
+        unique[j + 1] = key;
+    }
+
+    /* ---- Step 3: Validate existing slots ---- */
+    plan->num_assigns = 0;
+
+    for (int id = 1; id <= ENUM_MAX_NODES; id++) {
+        uint32_t holder = st->holder_uid[id];
+        if (holder == 0) continue;
+
+        bool found = false;
+        bool id_ok = false;
+        for (int i = 0; i < n_unique; i++) {
+            if (unique[i].uid == holder) {
+                found = true;
+                if (unique[i].id == (uint8_t)id) id_ok = true;
+                break;
+            }
+        }
+
+        if (!found) {
+            st->miss[id]++;
+            if (st->miss[id] >= miss_threshold) {
+                st->holder_uid[id] = 0;
+                st->miss[id] = 0;
+            }
+        } else if (id_ok) {
+            st->miss[id] = 0;
+        } else {
+            /* Node在线但 id 不匹配：释放旧槽位 */
+            st->holder_uid[id] = 0;
+            st->miss[id] = 0;
+        }
+    }
+
+    /* ---- Step 4: Assign free ids to new nodes in time-sorted order ---- */
+    for (int i = 0; i < n_unique; i++) {
+        bool already_held = false;
+        for (int id = 1; id <= ENUM_MAX_NODES; id++) {
+            if (st->holder_uid[id] == unique[i].uid) {
+                already_held = true;
+                break;
+            }
+        }
+        if (already_held) continue;
+
+        uint8_t free_id = lowest_free(st->holder_uid);
+        if (free_id == 0) break;
+
+        st->holder_uid[free_id] = unique[i].uid;
+        st->miss[free_id] = 0;
+        if (plan->num_assigns < ENUM_MAX_NODES) {
+            plan->assigns[plan->num_assigns].id  = free_id;
+            plan->assigns[plan->num_assigns].uid = unique[i].uid;
+            plan->num_assigns++;
+        }
+    }
+
+    /* ---- Step 5: offer_id = lowest free slot ---- */
+    plan->offer_id = lowest_free(st->holder_uid);
+}

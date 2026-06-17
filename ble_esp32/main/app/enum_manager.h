@@ -23,8 +23,9 @@ void enum_manager_init(void);
 /** Advance the enumeration state machine. @param now_ms monotonic ms clock. */
 void enum_manager_tick(uint32_t now_ms);
 
-/** Feed one ENUM_ACK observation from the CAN RX path. */
-void enum_manager_on_ack(uint8_t id, uint32_t uid);
+/** Feed one ENUM_ACK observation from the CAN RX path.
+ *  @param wait_tick  slave boot-time wait (ms); larger = powered earlier. */
+void enum_manager_on_ack(uint8_t id, uint32_t uid, uint32_t wait_tick);
 
 /** Number of ids currently assigned to a present board (0..6). */
 uint8_t enum_manager_assigned_count(void);
