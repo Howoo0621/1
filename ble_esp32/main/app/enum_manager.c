@@ -57,7 +57,7 @@ void enum_manager_init(void)
 {
     enum_logic_init(&s_state);
     s_phase       = ENUM_IDLE;
-    s_nextCycleMs = 0;
+    s_nextCycleMs = 1000U;
     s_offerId     = 1;   /* first cycle offers id 1 */
     s_nObs        = 0;
 }
@@ -100,6 +100,10 @@ void enum_manager_status(char *buf, int buflen)
             off += snprintf(buf + off, (size_t)(buflen - off),
                             " %d=%08lx", id, (unsigned long)u);
         }
+    }
+    for (int i = 0; i < s_nObs && off < buflen; i++) {
+    off += snprintf(buf + off, (size_t)(buflen - off),
+                    " tick%u=%lu", i, (unsigned long)s_obs[i].wait_tick);
     }
 }
 

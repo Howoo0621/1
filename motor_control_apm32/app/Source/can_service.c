@@ -61,15 +61,16 @@ static uint32_t s_ackDueMs   = 0U;   /* when the pending ACK is due            *
 static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff */
 
 /* ---- Boot-time tick counter for physical-position enumeration ----
- * The slave starts counting ticks the moment CAN is ready (boot complete)
- * and stops when the first ENUM_OFFER arrives. The accumulated tick
- * value is sent back in the ACK so the master can rank nodes by
- * power-on order: larger tick = powered earlier = lower id. */
-static uint32_t s_bootTickStart = 0U;  /* SystemTickGetMs() at CAN ready */
-static uint32_t s_waitTick      = 0U;  /* accumulated wait time (ms)     */
-static uint8_t  s_tickRunning   = 0U;  /* 1 = counting                  */
+ * s_tickStart:    captured once at power-on (CanServiceInit).
+ * s_tickLocked:   frozen when the first ENUM_POLL arrives (all nodes get
+ *                 the broadcast simultaneously, so the tick delta reflects
+ *                 power-on order: larger = powered earlier).
+ * s_tickRunning:  1 while counting, 0 after the first POLL freezes the tick. */
+static uint32_t s_tickStart   = 0U;
+static uint32_t s_tickLocked  = 0U;
+static uint8_t  s_tickRunning = 0U;
 
-/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=wait_tick LE24. */
+/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=boot_tick LE24. */
 static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
 {
     uint8_t d[8];
@@ -78,9 +79,9 @@ static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
     d[2] = (uint8_t)((uid >> 8) & 0xFFU);
     d[3] = (uint8_t)((uid >> 16) & 0xFFU);
     d[4] = (uint8_t)((uid >> 24) & 0xFFU);
-    d[5] = (uint8_t)(s_waitTick & 0xFFU);
-    d[6] = (uint8_t)((s_waitTick >> 8) & 0xFFU);
-    d[7] = (uint8_t)((s_waitTick >> 16) & 0xFFU);
+    d[5] = (uint8_t)(s_tickLocked & 0xFFU);
+    d[6] = (uint8_t)((s_tickLocked >> 8) & 0xFFU);
+    d[7] = (uint8_t)((s_tickLocked >> 16) & 0xFFU);
     CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 8U);
 }
 
@@ -128,10 +129,17 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
         return false;
     }
 
-    /* Roll-call: a provisioned node answers with its id + uid. */
+    /* Roll-call: a provisioned node answers with its id + uid.
+     * The broadcast POLL also freezes the boot-time tick counter on every
+     * node simultaneously, so the accumulated tick reflects power-on order. */
     if (rx->stdID == CAN_STD_ID_ENUM_POLL)
     {
-        //CanDbgPrint("ENUM_RX POLL\r\n");
+        /* Freeze tick on the first POLL received. */
+        if (s_tickRunning != 0U)
+        {
+            s_tickLocked  = SystemTickGetMs() - s_tickStart;
+            s_tickRunning = 0U;
+        }
         uint8_t myId = NodeIdGet();
         if ((myId >= NODE_ID_MIN) && (myId <= NODE_ID_MAX))
         {
@@ -144,19 +152,10 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
      * master confirms it, or relocates it later via ASSIGN on a collision. */
     if (rx->stdID == CAN_STD_ID_ENUM_OFFER)
     {
-        //CanDbgPrint("ENUM_RX OFFER\r\n");
         uint8_t offered = (rx->dataLengthCode >= 1U) ? rx->data[0] : NODE_ID_UNSET;
         if ((NodeIdGet() == NODE_ID_UNSET) &&
             (offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
         {
-            /* Stop the boot-time tick counter: s_waitTick now holds the
-             * number of ms between CAN-ready and the first OFFER, which
-             * the master uses to rank nodes by power-on order. */
-            if (s_tickRunning != 0U)
-            {
-                s_waitTick    = SystemTickGetMs() - s_bootTickStart;
-                s_tickRunning = 0U;
-            }
             NodeIdSet(offered);
             CanServiceScheduleAck(offered);
         }
@@ -217,13 +216,14 @@ static void CanPackU16X100(float angle, uint8_t *out)
 
 void CanServiceInit(void)
 {
-    /* Start the boot-time tick counter only once. CanServiceInit() may be
-     * called again from CanServiceCheckBusHealth() after a bus-off recovery,
-     * which must NOT reset the counter. */
-    if (s_tickRunning == 0U && s_waitTick == 0U)
+    /* Start the boot-time tick counter. The counter runs from power-on until
+     * the first ENUM_POLL broadcast freezes it. Because POLL is a broadcast
+     * frame, every node freezes at the same instant — the accumulated tick
+     * therefore reflects power-on order: larger tick = powered earlier. */
+    if (s_tickRunning == 0U && s_tickLocked == 0U)
     {
-        s_bootTickStart = SystemTickGetMs();
-        s_tickRunning   = 1U;
+        s_tickStart   = SystemTickGetMs();
+        s_tickRunning = 1U;
     }
 
     /* RX is serviced by polling FIFO0 in CanServicePoll()/CanServiceReceiveCommand().
