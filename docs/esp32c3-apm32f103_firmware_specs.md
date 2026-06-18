@@ -1,788 +1,872 @@
-# PuttReal 电机控制器固件技术文档
+# PuttReal Motor Controller Firmware — Technical Specification
 
-> 适用对象：APM32F103CB 单通道闭环电机控制节点固件（`motor_control_apm32/`）
-> 配套主控：ESP32-C3 BLE/CAN 网关（`ble_esp32/`）
-> 文档版本：基于 `c9309fe`（feat: added calibration）整理
-> 最后更新：2026-06-08
+> Scope: APM32F103CB single-channel closed-loop motor-control node firmware (`motor_control_apm32/`)
+> Master: ESP32-C3 BLE/CAN gateway (`ble_esp32/`)
+> **Document version: v1.3** ｜ Last updated: 2026-06-17 ｜ Code baseline: `d0dccff` (PR #28)
+> Companion hardware specs: APM32 motor controller `APM32_Motor_Controller_HW_Spec_V1.2` (2026-05-27); ESP32-C3 master `BT_Controller_HW_Spec_V1.0`
+> **Environment setup, building, flashing, OTA operation, and testing live in [`../README.md`](../README.md).** This document is the architecture / protocol reference only. Revision history: see Appendix A.
 
-本文是整套固件的**整体技术参考**，覆盖两块 MCU：
+This is the combined technical reference for the whole firmware, covering both MCUs:
 
-- **第一部分 — APM32F103CB 从机固件**（`motor_control_apm32/`）：电机节点，闭环控制、标定、保护、CAN 协议、OTA。见第 1–14 章。
-- **第二部分 — ESP32-C3 主控/网关固件**（`ble_esp32/`）：BLE/UART ↔ CAN 网关，节点 ID 分配、指令分发、遥测聚合、OTA 桥接、本地 UI。见第 15–25 章。
+- **Part 1 — APM32F103CB slave firmware** (`motor_control_apm32/`): the motor node — closed-loop control, calibration, protection, CAN protocol, OTA. See §1–§12.
+- **Part 2 — ESP32-C3 master/gateway firmware** (`ble_esp32/`): the BLE/UART ↔ CAN gateway — node-ID assignment, command dispatch, telemetry aggregation, OTA bridging, local UI. See §13–§21.
 
-两者通过同一条 **50 kbps CAN 总线**协同：ESP32 是唯一主控，APM32 从机被动执行。各专题的操作手册见本 `docs/` 目录及各子模块（[DEV_ENV](../motor_control_apm32/docs/DEV_ENV.md) / [TESTING](../motor_control_apm32/docs/TESTING.md) / [FIRMWARE_OVER_CAN](FIRMWARE_OVER_CAN.md) / [FLASHING_ALL_BOARDS_OVER_CAN](FLASHING_ALL_BOARDS_OVER_CAN.md)）；ESP32 主机上报协议见 [HOST_REPORTING_PROTOCOL](HOST_REPORTING_PROTOCOL.md)。
+The two cooperate over a single **50 kbps CAN bus**: the ESP32 is the sole master; the APM32 slaves execute passively.
 
-### 系统拓扑
+### System topology
 
 ```
-  iOS / Web 主机
+  iOS / Web host
        │ BLE (NUS, "VeryFun BLE") + UART0 115200 8N1
        ▼
   ┌──────────────────────┐
-  │  ESP32-C3 主控/网关   │  第二部分
+  │  ESP32-C3 master/gw   │  Part 2
   │  (ble_esp32)         │
   └──────────┬───────────┘
-             │ CAN 50 kbps（菊花链）
+             │ CAN 50 kbps (daisy chain)
    ┌─────────┼─────────┬─────────┐
    ▼         ▼         ▼         ▼
- APM32#1  APM32#2  APM32#3 … APM32#6   第一部分
- (电机)   (电机)   (电机)     (电机)
+ APM32#1  APM32#2  APM32#3 … APM32#6   Part 1
+ (motor)  (motor)  (motor)   (motor)
 ```
 
 ---
 
-# 第一部分 · APM32F103CB 从机固件
+# Part 1 · APM32F103CB slave firmware
 
 ---
 
-## 1. 系统概述
+## 1. System overview
 
-每个电机节点是一块 **APM32F103CBT6** 板，驱动一台**蜗轮蜗杆减速直流有刷电机**，通过 **MT6701 绝对式磁编码器**做闭环位置控制，并经 **CAN 总线（50 kbps）**与主控/其他节点通信。
+Each motor node is an **APM32F103CBT6** board driving a **worm-gear brushed-DC motor**, running closed-loop position control from an **MT6701 absolute magnetic encoder**, and communicating with the master / peer nodes over the **CAN bus (50 kbps)**.
 
-- 多个节点（1–6 号）挂在同一条 CAN 总线上，组成菊花链。
-- **ESP32-C3** 作为唯一主控：BLE/UART ↔ CAN 网关，负责节点 ID 分配、广播指令、聚合遥测、推送 OTA 固件。
-- 固件分两段：**16 KB CAN 引导加载器（bootloader）** + **111 KB 应用程序（app）**，整套固件均可经 CAN 总线现场升级。
+- Several nodes (1–6) hang off one CAN bus in a daisy chain.
+- The **ESP32-C3** is the sole master: a BLE/UART ↔ CAN gateway responsible for node-ID assignment, command broadcast, telemetry aggregation, and OTA firmware push.
+- Firmware is two-stage: a **16 KB CAN bootloader** + a **111 KB application**, and the whole firmware is field-updatable over CAN.
 
-### 1.1 关键技术指标
+### 1.1 Key specifications
 
-| 项目 | 取值 | 来源 |
-|------|------|------|
-| MCU | APM32F103CBT6（Cortex-M3 @ 72 MHz） | `README.md`、`system_apm32f10x.c` |
+| Item | Value | Source |
+|------|-------|--------|
+| MCU | APM32F103CBT6 (Cortex-M3 @ 72 MHz) | `README.md`, `system_apm32f10x.c` |
 | Flash / RAM | 128 KB / 20 KB | `ota_layout.h` |
-| CAN 波特率 | 50 kbps | `board_driver.c`、`app_config.h` |
-| 控制周期 | 10 ms（`CONTROL_LOOP_MS`） | `app_config.h:44` |
-| 编码器 | MT6701，14 位绝对角，I²C 软件模拟 | `board_config.h`、`sensor_mt6701.c` |
-| PWM | TIM3_CH4，5 kHz | `board_config.h:18` |
-| 节点 ID 范围 | 1–6（主控分配） | `app_config.h:29-30` |
-| 控制算法 | PD + 梯形速度规划 + 速度前馈 | `motor_controller.c` |
+| CAN baud | 50 kbps | `board_driver.c`, `app_config.h` |
+| Control period | 10 ms (`CONTROL_LOOP_MS`) | `app_config.h:44` |
+| Encoder | MT6701, 14-bit absolute angle, software I²C | `board_config.h`, `sensor_mt6701.c` |
+| PWM | TIM3_CH4, 5 kHz | `board_config.h:18` |
+| Node-ID range | 1–6 (master-assigned) | `app_config.h:29-30` |
+| Control algorithm | PD + trapezoidal velocity profile + velocity feed-forward | `motor_controller.c` |
 
 ---
 
-## 2. 硬件与引脚映射
+## 2. Hardware & pin map
 
-参见硬件规格书 `APM32_Motor_Controller_HW_Spec_V1.4`。固件引脚定义集中在 `app/Include/board_config.h`。
+See the hardware spec `APM32_Motor_Controller_HW_Spec_V1.2` (internal label "version V1.2", 2026-05-27; PCBA `APM32_DRV8876_V1.2`). Firmware pin definitions are centralized in `app/Include/board_config.h`.
 
-| 功能 | 器件 | MCU 引脚 |
-|------|------|----------|
-| 电机驱动（PH/EN） | DRV8876 | `EN`=PB1（TIM3_CH4 PWM，5 kHz）、`PH`=PB0、`nSLEEP`=PA7、`nFAULT`=PA6 |
-| 电流采样 | DRV8876 IPROPI → R8(2.2 kΩ) | PA0 / ADC1_IN0 |
-| 角度反馈 | MT6701（I²C 软件位翻转） | `SDA`=PB10、`SCL`=PB11 |
-| CAN | SIT65HVD230 收发器 | `RX`=PA11、`TX`=PA12 |
-| 状态 LED | — | PB2 |
-| 调试 UART1 | WCH USB-UART | `TX`=PA9、`RX`=PA10 @ 115200 8N1 |
+| Function | Device | MCU pins |
+|----------|--------|----------|
+| Motor driver (PH/EN) | DRV8876 | `EN`=PB1 (TIM3_CH4 PWM, 5 kHz), `PH`=PB0, `nSLEEP`=PA7, `nFAULT`=PA6 |
+| Current sense | DRV8876 IPROPI → R8 (2.2 kΩ) | PA0 / ADC1_IN0 |
+| Angle feedback | MT6701 (software bit-bang I²C) | `SDA`=PB10, `SCL`=PB11 |
+| CAN | SIT65HVD230 transceiver | `RX`=PA11, `TX`=PA12 |
+| Status LED | — | PB2 |
+| Debug UART1 | WCH USB-UART | `TX`=PA9, `RX`=PA10 @ 115200 8N1 |
 
-电流换算（`board_config.h:23-26`）：IPROPI 增益 1000 µA/A，采样电阻 2.2 kΩ，ADC 满量程 4095 = 3300 mV。
+Current conversion (`board_config.h:23-26`): IPROPI gain 1000 µA/A, sense resistor 2.2 kΩ, ADC full scale 4095 = 3300 mV.
 
-> **注意：`board_config.h` 中 `BOARD_PWM_EN_PIN`/`BOARD_PWM_PH_PIN`/`BOARD_I2C_*` 等用的是 `GPIO_PIN_x` 宏，端口（GPIOA/GPIOB）在 `board_driver.c` 的初始化代码中绑定。改引脚时两处都要改。**
+> **Note:** in `board_config.h` the `BOARD_PWM_EN_PIN` / `BOARD_PWM_PH_PIN` / `BOARD_I2C_*` macros use `GPIO_PIN_x` constants; the port (GPIOA/GPIOB) is bound in the init code in `board_driver.c`. When changing a pin, change it in both places.
 
 ---
 
-## 3. 内存布局（128 KB Flash / 20 KB RAM）
+## 3. Memory layout (128 KB Flash / 20 KB RAM)
 
-Flash 划分是引导器、应用、主控工具三方的"唯一真相来源"，定义在 `common/ota_layout.h`：
+The Flash partitioning is the single source of truth shared by bootloader, application, and host tooling, defined in `common/ota_layout.h`:
 
 ```
 0x08000000 ┌──────────────────────────┐
            │  Bootloader   16 KB       │  apm32f103xb_boot.ld
 0x08004000 ├──────────────────────────┤
-           │  Application  111 KB      │  apm32f103xb_app.ld（OTA 目标区）
+           │  Application  111 KB      │  apm32f103xb_app.ld (OTA target region)
            │  (0x1BC00 = 113664 B)     │
 0x0801FC00 ├──────────────────────────┤
-           │  Calibration  1 KB        │  CRC32 保护，升级时不擦除
+           │  Calibration  1 KB        │  CRC32-protected, never erased on update
 0x08020000 └──────────────────────────┘
 ```
 
-`ota_layout.h` 关键宏：
+Key `ota_layout.h` macros:
 
 ```c
 #define OTA_FLASH_BASE    0x08000000UL
 #define OTA_BOOT_SIZE     0x00004000UL   /* 16 KB */
 #define OTA_APP_BASE      0x08004000UL
-#define OTA_CALIB_BASE    0x0801FC00UL   /* 最后 1 KB */
+#define OTA_CALIB_BASE    0x0801FC00UL   /* last 1 KB */
 #define OTA_APP_END       OTA_CALIB_BASE
 #define OTA_APP_CAPACITY  (OTA_APP_END - OTA_APP_BASE)  /* 0x1BC00 = 111 KB */
-#define OTA_FLASH_PAGE    0x00000400UL   /* 1 KB 页 */
-#define OTA_BKP_MAGIC     0xB007u        /* app→bootloader 软复位标志，存 BKP_DR1 */
+#define OTA_FLASH_PAGE    0x00000400UL   /* 1 KB page */
+#define OTA_BKP_MAGIC     0xB007u        /* app→bootloader soft-reset flag, stored in BKP_DR1 */
 ```
 
-### 3.1 链接脚本
+### 3.1 Linker scripts
 
-| 场景 | 链接脚本 | Flash 范围 |
-|------|----------|------------|
-| App（`WITH_BOOTLOADER=ON`，默认） | `apm32f103xb_app.ld` | 0x08004000 起，111 KB |
-| App（独立，无引导器） | `apm32f103xb_flash.ld` | 0x08000000 起，128 KB |
-| Bootloader | `apm32f103xb_boot.ld` | 0x08000000 起，16 KB |
+| Scenario | Linker script | Flash range |
+|----------|---------------|-------------|
+| App (`WITH_BOOTLOADER=ON`, default) | `apm32f103xb_app.ld` | from 0x08004000, 111 KB |
+| App (standalone, no bootloader) | `apm32f103xb_flash.ld` | from 0x08000000, 128 KB |
+| Bootloader | `apm32f103xb_boot.ld` | from 0x08000000, 16 KB |
 
-当 `WITH_BOOTLOADER=ON` 时，`system_apm32f10x.c` 会把中断向量表（VTOR）重定位到 `0x08004000`。
+When `WITH_BOOTLOADER=ON`, `system_apm32f10x.c` relocates the interrupt vector table (VTOR) to `0x08004000`.
 
-### 3.2 芯片唯一 ID 与备份寄存器
+### 3.2 Chip unique ID & backup registers
 
-- **96 位芯片 UID**：`0x1FFFF7E8 / 0x1FFFF7EC / 0x1FFFF7F0`，`node_id.c` 把三个字异或折叠为 32 位，用于节点枚举区分两块板。
-- **备份寄存器 BKP_DR**：可在 `SYSRESETREQ` 软复位中存活（非掉电存活）。`BKP_DR1` 存 `0xB007` 表示"app 请求停留在引导器"。
-
----
-
-## 4. 源码结构
-
-应用源码位于 `motor_control_apm32/app/Source/`，头文件在 `app/Include/`。
-
-| 文件 | 职责 |
-|------|------|
-| `main.c` | 启动初始化、主控制循环、标定状态机、CAN 指令分发、UART 调试输出 |
-| `motor_controller.c` | PD 闭环、梯形轨迹规划、角度冻结堵转检测、到位判定、故障处理 |
-| `can_service.c` | CAN 协议解析、主控驱动的节点枚举（POLL/OFFER/ACK/ASSIGN）、帧分发与反馈 |
-| `sensor_mt6701.c` | MT6701 I²C 软件位翻转驱动、原始角→标定角映射、读错计数 |
-| `board_driver.c` | GPIO/PWM(TIM3_CH4)/CAN(50 kbps) 外设初始化、电机相位与占空比控制 |
-| `adc_service.c` | ADC1 IPROPI 电流采样、原始值→mA 换算 |
-| `calib_storage.c` | 标定数据 Flash 读写（0x0801FC00），CRC32 校验 |
-| `control_protection.c` | 过流（≥1.0 A / 200 ms）与堵转电流（≥0.8 A + 角度冻结 / 500 ms）检测 |
-| `bootloader_update.c` | 运行态 app 经 CAN 接收并刷写 16 KB 引导区（CONFIG ext_cmd=0xB2） |
-| `node_id.c` | 读取芯片 UID，保存主控分配的 RAM 节点 ID（每次上电重新枚举） |
-| `system_state.c` | 全局状态机（STOPPED/RUNNING/FAULT）、运行时间 |
-| `system_tick.c` | 1 ms SysTick，供超时/防抖/上报计时 |
-| `sensor_error.c` | MT6701 读错计数与健康阈值上报 |
-| `system_apm32f10x.c` | 时钟配置（HSE 8 MHz → PLL 72 MHz）+ VTOR 重定位 |
-| `test_shell.c` | 可选 UART 命令行（`-DBUILD_TEST_FIRMWARE=ON`，供 HIL 测试） |
-| `crc32.c` | CRC32（多项式 0xEDB88320），标定与 OTA 共用 |
-| `apm32f10x_int.c` / `syscalls.c` | 中断桩 / libc 桩 |
-
-共享 OTA 协议（HAL 无关，引导器/app/主机测试共用）在 `common/`：`ota_protocol.{c,h}`、`ota_layout.h`。
+- **96-bit chip UID**: `0x1FFFF7E8 / 0x1FFFF7EC / 0x1FFFF7F0`; `node_id.c` XOR-folds the three words into 32 bits, used during enumeration to tell the two boards apart.
+- **Backup registers BKP_DR**: survive a `SYSRESETREQ` soft reset (not a power loss). `BKP_DR1` holding `0xB007` means "app requests to stay in the bootloader"; the app also writes its enumerated node id into `BKP_DR2` before rebooting into the bootloader (see §11.3).
 
 ---
 
-## 5. CAN 总线协议（50 kbps）
+## 4. Source structure
 
-### 5.1 波特率配置
+Application source is under `motor_control_apm32/app/Source/`, headers in `app/Include/`.
 
-由 PCLK1 = 36 MHz 分频得到 50 kbps（`board_driver.c`）：
+| File | Responsibility |
+|------|----------------|
+| `main.c` | Startup init, main control loop, calibration state machine, CAN command dispatch, UART debug output |
+| `motor_controller.c` | PD closed loop, trapezoidal trajectory planning, net-progress stall detection, arrival decision, fault handling |
+| `can_service.c` | CAN protocol parsing, master-driven node enumeration (POLL/OFFER/ACK/ASSIGN), frame dispatch and feedback |
+| `sensor_mt6701.c` | MT6701 software bit-bang I²C driver, raw-angle → calibrated-angle mapping, read-error counting |
+| `board_driver.c` | GPIO/PWM(TIM3_CH4)/CAN(50 kbps) peripheral init, motor phase and duty control |
+| `adc_service.c` | ADC1 IPROPI current sampling, raw → mA conversion |
+| `calib_storage.c` | Calibration data Flash read/write (0x0801FC00), CRC32 check |
+| `control_protection.c` | Overcurrent (≥1.0 A / 200 ms) and current-stall (≥0.8 A + no net shaft progress / 500 ms) detection; a 300 ms re-trigger grace after each motion command |
+| `bootloader_update.c` | Running app receives and flashes the 16 KB boot region over CAN (CONFIG ext_cmd=0xB2) |
+| `node_id.c` | Reads chip UID, holds the master-assigned RAM node id (re-enumerated on every power-on) |
+| `system_state.c` | Global state machine (STOPPED/RUNNING/FAULT), uptime |
+| `system_tick.c` | 1 ms SysTick for timeouts/debounce/report timing |
+| `sensor_error.c` | MT6701 read-error counting and health-threshold reporting |
+| `system_apm32f10x.c` | Clock config (HSE 8 MHz → PLL 72 MHz) + VTOR relocation |
+| `test_shell.c` | Optional UART command shell (`-DBUILD_TEST_FIRMWARE=ON`, for HIL testing) |
+| `crc32.c` | CRC32 (poly 0xEDB88320), shared by calibration and OTA |
+| `apm32f10x_int.c` / `syscalls.c` | Interrupt stubs / libc stubs |
+
+The shared OTA protocol (HAL-independent, shared by bootloader / app / host tests) lives in `common/`: `ota_protocol.{c,h}`, `ota_layout.h`.
+
+---
+
+## 5. CAN bus protocol (50 kbps)
+
+### 5.1 Baud-rate configuration
+
+50 kbps is derived from PCLK1 = 36 MHz (`board_driver.c`):
 
 ```c
-/* 50 kbps：36e6 / (45 * (1 + 13 + 2)) = 50000 */
+/* 50 kbps: 36e6 / (45 * (1 + 13 + 2)) = 50000 */
 canCfg.prescaler     = 45U;
 canCfg.timeSegment1  = CAN_TIME_SEGMENT1_13;
 canCfg.timeSegment2  = CAN_TIME_SEGMENT2_2;
 canCfg.syncJumpWidth = CAN_SJW_1;
 ```
 
-> 50 kbps 是为了匹配 ESP32 主控/网络（`TWAI_TIMING_CONFIG_50KBITS`）。硬件规格书里写的 "500 kbps default" 是能力说明，不是固件设置。
+> 50 kbps matches the ESP32 master/network (`TWAI_TIMING_CONFIG_50KBITS`). The "500 kbps default" in the hardware spec is a capability note, not the firmware setting.
 
-### 5.2 CAN 标识符分配
+### 5.2 CAN identifier allocation
 
-| CAN ID | 方向 | 用途 |
-|--------|------|------|
-| `0x000` (`MASTER_CAN_ID`) | 主控 → 总线 | 电机指令帧（所有从机解析） |
-| `0x001`–`0x006` | 从机 → 主控 | 状态/位置/电流反馈（按节点 ID） |
-| `0x100 + node_id` | 从机 → 主控 | 事件帧（标定结果/限位/故障） |
-| `0x7E0` (`ENUM_OFFER`) | 主控 → 总线 | 向 UNSET 节点提供 ID：`data[0]`=offered id |
-| `0x7E1` (`ENUM_ACK`) | 从机 → 主控 | 应答：`[0]`=id `[1..4]`=uid32 |
-| `0x7E2` (`ENUM_ASSIGN`) | 主控 → 总线 | 冲突重定位：`[0]`=id `[1..4]`=目标 uid32 |
-| `0x7E3` (`ENUM_POLL`) | 主控 → 总线 | 点名（无负载） |
-| `0x7DD` (`OTA_CAN_ID_REQ`) | 主控 → 引导器 | OTA 固件下行 |
-| `0x7DE` (`OTA_CAN_ID_RESP`) | 引导器 → 主控 | OTA 应答上行 |
+| CAN ID | Direction | Purpose |
+|--------|-----------|---------|
+| `0x000` (`MASTER_CAN_ID`) | master → bus | Motor command frames (all slaves parse) |
+| `0x001`–`0x006` | slave → master | Status/position/current feedback (by node id) |
+| `0x100 + node_id` | slave → master | Event frames (calibration result/limit/fault) |
+| `0x7E0` (`ENUM_OFFER`) | master → bus | Offer an id to an UNSET node: `data[0]`=offered id |
+| `0x7E1` (`ENUM_ACK`) | slave → master | Reply: `[0]`=id `[1..4]`=uid32 |
+| `0x7E2` (`ENUM_ASSIGN`) | master → bus | Conflict relocation: `[0]`=id `[1..4]`=target uid32 |
+| `0x7E3` (`ENUM_POLL`) | master → bus | Roll call (no payload) |
+| `0x7DD` (`OTA_CAN_ID_REQ`) | master → bootloader | OTA firmware downstream |
+| `0x7DE` (`OTA_CAN_ID_RESP`) | bootloader → master | OTA reply upstream |
 
-### 5.3 指令帧结构
+### 5.3 Command frame structure
 
-`can_service.h` 中的 `CanCommandFrame_t`：
+`CanCommandFrame_t` in `can_service.h`:
 
 ```c
 typedef struct {
     uint8_t  base_mode;        /* 0x00=QUERY 0x01=CONTROL 0x02=CONFIG 0x03=ESTOP */
     uint8_t  sub_mode;         /* 0=SPEED 1=POSITION 2=TIMED */
-    uint8_t  target_id;        /* 0x00=广播，0x01–0x06=单点 */
-    float    target_angle;     /* 目标角，度 */
-    int16_t  value;            /* 速度（PWM 0–10000）或时间（ms） */
-    uint16_t config_pwm;       /* 最小 PWM 阈值 */
-    uint8_t  config_ext_cmd;   /* 扩展命令，见下 */
+    uint8_t  target_id;        /* 0x00=broadcast, 0x01–0x06=single node */
+    float    target_angle;     /* target angle, degrees */
+    int16_t  value;            /* speed (PWM 0–10000) or time (ms) */
+    uint16_t config_pwm;       /* minimum-PWM threshold */
+    uint8_t  config_ext_cmd;   /* extended command, see below */
     uint8_t  config_timeout_s;
     uint8_t  config_report_s;
 } CanCommandFrame_t;
 ```
 
-**基本模式**（`app_config.h:83-86`）：`CAN_CMD_QUERY=0x00`、`CAN_CMD_CONTROL=0x01`、`CAN_CMD_CONFIG=0x02`、`CAN_CMD_ESTOP=0x03`。
+**Base modes** (`app_config.h:90-93`): `CAN_CMD_QUERY=0x00`, `CAN_CMD_CONTROL=0x01`, `CAN_CMD_CONFIG=0x02`, `CAN_CMD_ESTOP=0x03`.
 
-**子模式**（`app_config.h:133-135`）：`SUB_MODE_SPEED=0`（开环 PWM）、`SUB_MODE_POSITION=1`（闭环位置）、`SUB_MODE_TIMED=2`（限时到位）。
+**Sub-modes** (`app_config.h:153-155`): `SUB_MODE_SPEED=0` (open-loop PWM), `SUB_MODE_POSITION=1` (closed-loop position), `SUB_MODE_TIMED=2` (time-constrained arrival).
 
-**CONFIG 扩展命令**（`config_ext_cmd` 字段）：
+**CONFIG extended commands** (`config_ext_cmd` field):
 
-| 宏 | 值 | 含义 |
-|----|----|------|
-| `CAN_CONFIG_CMD_CALIBRATE` | `0xA5` | 触发端到端标定扫描 |
-| `CAN_EVENT_CMD_CALIBRATION_RESULT` | `0xA6` | （事件）标定结果上报 |
-| `CAN_EVENT_CMD_CALIBRATION_LIMIT` | `0xA7` | （事件）限位上报 |
-| `CAN_CONFIG_CMD_REBOOT_BOOTLOADER` | `0xB0` | 置 BKP 标志后软复位进引导器（升级 app 区） |
-| `CAN_CONFIG_CMD_UPDATE_BOOTLOADER` | `0xB2` | 运行态 app 进入"接收新引导器"模式（升级引导区） |
+| Macro | Value | Meaning |
+|-------|-------|---------|
+| `CAN_CONFIG_CMD_CALIBRATE` | `0xA5` | Trigger an end-to-end calibration sweep |
+| `CAN_EVENT_CMD_CALIBRATION_RESULT` | `0xA6` | (event) calibration-result report |
+| `CAN_EVENT_CMD_CALIBRATION_LIMIT` | `0xA7` | (event) limit report |
+| `CAN_CONFIG_CMD_REBOOT_BOOTLOADER` | `0xB0` | Set the BKP flag then soft-reset into the bootloader (update the app region) |
+| `CAN_CONFIG_CMD_UPDATE_BOOTLOADER` | `0xB2` | Put the running app into "receive a new bootloader" mode (update the boot region) |
 
-> `0xB1`（旧 `RESET_NODE_ID`）已废弃保留：节点 ID 不再存 Flash，每次上电重新枚举，重排链路只需断电重启。
-
----
-
-## 6. 节点 ID 枚举（主控驱动）
-
-> ⚠️ 以 `app_config.h` 为准。`README.md` 里"按上电顺序自助分配并写入 Flash"的描述是**旧方案**，已被主控驱动方案取代（见 git log `1d25a70 feat: use master-driven ID assignment scheme`）。
-
-机制（`app_config.h:11-35`、`can_service.c`）：
-
-- 从机上电进入 **UNSET（0）** 状态，**不响应电机指令**，ID 只存于 RAM。
-- 主控广播 **`ENUM_POLL`（0x7E3）** 点名 → 已分配从机回 **`ENUM_ACK`(id, uid)**。
-- 主控广播 **`ENUM_OFFER`（0x7E0, data[0]=id）** → UNSET 从机暂取该 ID 并回 ACK。
-- 同 ID 冲突时，主控广播 **`ENUM_ASSIGN`（0x7E2, [0]=新 id, [1..4]=目标 uid32）** 定向重定位。
-- **退避**：从机收到 POLL/OFFER 后延迟 `(uid XOR s_ackSeq) % NODE_ID_ENUM_ACK_SPREAD_MS`（48 ms 窗口）再应答，错开总线冲突；残余冲突由主控用 ASSIGN 解决。
-
-该方案与上电顺序无关，因此对 OTA 等绕过 PMOS 上电级联的软复位是鲁棒的。`ENUM_ACK` 携带 32 位芯片 UID 让主控区分两块板。已硬件验证：1–6 号干净枚举（修复 ACK 退避哈希后）。
-
-引导器回退：若 app 从未运行（如恢复场景），引导器默认用 `MY_MOTOR_ID`(1)；广播 OTA（node=0xFF）仍可到达。
+> `0xB1` (old `RESET_NODE_ID`) is deprecated/reserved: the node id is no longer stored in Flash and is re-enumerated on every power-on, so reordering the chain just needs a power cycle.
 
 ---
 
-## 7. MT6701 磁编码器
+## 6. Node-ID enumeration (master-driven)
 
-绝对式磁编码器，14 位角度（0–16383 计数 = 0–360°），经 **I²C 软件位翻转**读取（`sensor_mt6701.c`）。
+> ⚠️ `app_config.h` is authoritative. The README's "self-assign by power-on order and persist to Flash" description is the **old scheme**, replaced by the master-driven scheme (see git log `1d25a70 feat: use master-driven ID assignment scheme`).
 
-**寄存器/地址**（`board_config.h:20-22`）：7 位地址 `0x06`，角度高字节 `0x03`（bits13:6），低字节 `0x04`（bits5:0）。引脚 `SDA`=PB10、`SCL`=PB11（开漏，板上有上拉）。
+Mechanism (`app_config.h:11-35`, `can_service.c`):
 
-**读取流程**：START → 写地址(0x06,W) → 写角度寄存器号 → STOP → START → 读 2 字节 → STOP；原始角 = `(ANGLE_H<<8)|ANGLE_L` 右移得到 14 位值。
+- A slave powers up in the **UNSET (0)** state, **does not respond to motor commands**, and keeps its id in RAM only.
+- The master broadcasts **`ENUM_POLL` (0x7E3)** to roll-call → assigned slaves reply **`ENUM_ACK`(id, uid)**.
+- The master broadcasts **`ENUM_OFFER` (0x7E0, data[0]=id)** → an UNSET slave provisionally takes that id and ACKs.
+- On an id collision, the master broadcasts **`ENUM_ASSIGN` (0x7E2, [0]=new id, [1..4]=target uid32)** to relocate it directionally.
+- **Back-off**: on receiving POLL/OFFER a slave waits `(uid XOR s_ackSeq) % NODE_ID_ENUM_ACK_SPREAD_MS` (a 48 ms window) before replying, staggering bus collisions; residual collisions are resolved by the master with ASSIGN.
 
-**角度映射**：标定存 `raw_at_min_deg` / `raw_at_max_deg`，线性插值把原始计数映射到操作窗口。读失败时递增错误计数，超过 `SENSOR_ERROR_THRESHOLD=3`（`app_config.h:80`）后上报 `MOTOR_STATUS_SENSOR_ERROR`。
+The scheme is independent of power-on order, so it is robust to soft resets (e.g. OTA) that bypass the PMOS power-on cascade. `ENUM_ACK` carries the 32-bit chip UID so the master can tell the two boards apart. Hardware-validated: a clean 1–6 enumeration (after fixing the ACK back-off hash).
 
-### 7.1 角度窗口（`app_config.h:50-57`）
+Bootloader fallback: if the app never ran (e.g. a recovery scenario), the bootloader defaults to `MY_MOTOR_ID`(1); a broadcast OTA (node=0xFF) still reaches it.
+
+---
+
+## 7. MT6701 magnetic encoder
+
+An absolute magnetic encoder, 14-bit angle (0–16383 counts = 0–360°), read over **software bit-bang I²C** (`sensor_mt6701.c`).
+
+**Register/address** (`board_config.h:20-22`): 7-bit address `0x06`, angle high byte `0x03` (bits13:6), low byte `0x04` (bits5:0). Pins `SDA`=PB10, `SCL`=PB11 (open-drain, pulled up on the board).
+
+**Read sequence**: START → write address(0x06,W) → write angle register → STOP → START → read 2 bytes → STOP; raw angle = `(ANGLE_H<<8)|ANGLE_L` shifted to the 14-bit value.
+
+**Angle mapping**: calibration stores `raw_at_min_deg` / `raw_at_max_deg`; linear interpolation maps raw counts into the operating window. On a read failure the error count increments; above `SENSOR_ERROR_THRESHOLD=3` (`app_config.h:87`) it reports `MOTOR_STATUS_SENSOR_ERROR`.
+
+### 7.1 Angle window (`app_config.h:50-57`)
 
 ```
-ANGLE_CALIB_MIN_DEG = 0.0°      标定原始下限
-ANGLE_CALIB_MAX_DEG = 75.0°     标定原始上限
-ANGLE_LIMIT_MARGIN_REV_DEG = 1.5°   反向安全余量
-ANGLE_LIMIT_MARGIN_FWD_DEG = 3.5°   正向安全余量
-→ 操作窗口 ANGLE_OP_MIN ≈ 1.5°，ANGLE_OP_MAX ≈ 71.5°
+ANGLE_CALIB_MIN_DEG = 0.0°      calibration raw lower bound
+ANGLE_CALIB_MAX_DEG = 75.0°     calibration raw upper bound
+ANGLE_LIMIT_MARGIN_REV_DEG = 1.5°   reverse safety margin
+ANGLE_LIMIT_MARGIN_FWD_DEG = 3.5°   forward safety margin
+→ operating window ANGLE_OP_MIN ≈ 1.5°, ANGLE_OP_MAX ≈ 71.5°
 ```
 
 ---
 
-## 8. 电机控制
+## 8. Motor control
 
-### 8.1 控制模式
+### 8.1 Control modes
 
-- **SUB_MODE_SPEED**：开环 PWM。
-- **SUB_MODE_POSITION**：PD 闭环到目标角。
-- **SUB_MODE_TIMED**：在指定毫秒内到达目标角（按时间约束规划轨迹）。
+- **SUB_MODE_SPEED**: open-loop PWM.
+- **SUB_MODE_POSITION**: PD closed loop to a target angle.
+- **SUB_MODE_TIMED**: reach the target angle within a given number of milliseconds (trajectory planned under a time constraint).
 
-### 8.2 PD 控制器 + 速度前馈
+### 8.2 PD controller + velocity feed-forward
 
-`motor_controller.c` 输出：
+`motor_controller.c` output:
 
 ```c
 output = kp * error + kd * derivative + TRAJ_VEL_FF_GAIN * profile_velocity;
 ```
 
-参数（`app_config.h:65-79`）：
+Parameters (`app_config.h:65-85`):
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `PD_KP_DEFAULT` | 500.0 | 比例增益 |
-| `PD_KD_DEFAULT` | 50.0 | 微分增益（误差一阶差分，无滤波） |
-| `TRAJ_VEL_FF_GAIN` | 8.0 | 速度前馈系数 |
-| `TRAJ_MAX_VEL_DPS` | 120.0 | 轨迹最大速度（度/秒） |
-| `TRAJ_MAX_ACCEL_DPS2` | 360.0 | 轨迹最大加速度（度/秒²） |
-| `DEFAULT_MIN_PWM` | 3500 | 起步最小 PWM（克服静摩擦，占 10000 的 35%) |
-| `POSITION_TOLERANCE` | 1.5° | 到位容差 |
-| `POSITION_ARRIVE_DEADBAND` | 0.3° | 到位死区 |
+| Parameter | Default | Note |
+|-----------|---------|------|
+| `PD_KP_DEFAULT` | 500.0 | Proportional gain |
+| `PD_KD_DEFAULT` | 50.0 | Derivative gain (first difference of error, no filtering) |
+| `TRAJ_VEL_FF_GAIN` | 8.0 | Velocity feed-forward coefficient |
+| `TRAJ_MAX_VEL_DPS` | 120.0 | Trajectory max velocity (deg/s) |
+| `TRAJ_MAX_ACCEL_DPS2` | 360.0 | Trajectory max acceleration (deg/s²) |
+| `DEFAULT_MIN_PWM` | 3500 | Startup minimum PWM (overcome static friction, 35% of 10000) |
+| `POSITION_TOLERANCE` | 1.5° | Arrival tolerance |
+| `POSITION_ARRIVE_DEADBAND` | 0.3° | Arrival deadband |
 
-起步阶段（`app_config.h:72-74`）：`STARTUP_INITIAL_PWM=2500`，阶段时长 `STARTUP_PHASE_MS=300`，步进 `STARTUP_PWM_STEP=200`。
+**Startup phase (`app_config.h:72-77`)** — breaks static friction in two steps (`motor_controller.c`):
 
-### 8.3 PWM 生成
+1. **Kick pulse**: for the first `STARTUP_KICK_MS=30 ms` (3 cycles) of each new target, apply `STARTUP_KICK_PWM=6000` high PWM (direction follows the PD output sign) to force past static friction.
+2. **Ramp-up**: after the kick, ramp from `STARTUP_INITIAL_PWM=2500`, adding `STARTUP_PWM_STEP=300` every 10 ms, taking the larger of this and the PD output, until `STARTUP_PHASE_MS=200` has elapsed and the startup phase exits.
 
-`board_driver.c`：TIM3_CH4（PB1），5 kHz（`BOARD_PWM_FREQUENCY_HZ`）。`PH`(PB0) 为方向位，占空比按 `pwm / PWM_SPEED_LIMIT(10000)` 映射到定时器计数。
+> The kick pulse spikes the current momentarily, so current protection is skipped during the startup phase (kick + ramp) to avoid false overcurrent/current-stall trips (see §9.2). The controller struct adds a `kick_counter` to count kick cycles.
+
+### 8.3 PWM generation
+
+`board_driver.c`: TIM3_CH4 (PB1), 5 kHz (`BOARD_PWM_FREQUENCY_HZ`). `PH`(PB0) is the direction bit; the duty cycle is mapped to the timer count via `pwm / PWM_SPEED_LIMIT(10000)`.
 
 ---
 
-## 9. 保护机制
+## 9. Protection
 
-### 9.1 角度冻结堵转检测（主保护）
+### 9.1 Net-progress stall detection (primary protection)
 
-`motor_controller.c`：比较相邻周期角度变化 `|now - last|` 与阈值。
+`motor_controller.c`. **Changed from a "per-cycle speed gate" to "net-progress accumulation"**: the old logic compared the per-cycle angle change `|now - last|` against a speed threshold, which false-tripped on legitimately slow motion (e.g. breaking static friction off a calibration end stop). The new logic tracks **net progress** relative to an anchor — as long as the shaft accumulates `STALL_PROGRESS_DEG` within `STALL_DETECT_CYCLES`, the anchor is reset and the count cleared; only sustained lack of progress is judged a stall.
 
-| 参数 | 值 | 说明 |
-|------|----|----|
-| `STALL_DETECT_CYCLES` | 200（×10 ms = 2 s） | 正常运行堵转判定周期数 |
-| `STALL_DETECT_CYCLES_STARTUP` | 300（3 s） | 起步阶段判定周期数 |
-| `STALL_SPEED_THRESH` | 0.2 dps | 正常运行角度变化阈值 |
-| `STALL_SPEED_THRESH_STARTUP` | 0.1 dps | 起步阶段阈值 |
+| Parameter | Value | Note |
+|-----------|-------|------|
+| `STALL_DETECT_CYCLES` | 300 (×10 ms = 3 s) | Net-progress detection window (cycles) |
+| `STALL_DETECT_CYCLES_STARTUP` | 450 (4.5 s) | Startup-phase window (cycles) |
+| `STALL_PROGRESS_DEG` | 0.5° | Minimum net progress that must accumulate within the window |
 
-角度冻结超过周期数且位置误差仍大于容差 → 锁存 `MOTOR_FAULT_STALL`。
+Decision (accumulated only outside the startup phase and while `|position error| > POSITION_TOLERANCE`): net progress from the anchor `|now - anchor| ≥ STALL_PROGRESS_DEG` → reset anchor, clear count; otherwise the count increments, and above `STALL_DETECT_CYCLES` it latches `MOTOR_FAULT_STALL`. The controller struct adds `stall_anchor_angle` to hold the anchor angle; a new target, fault clear, and arrival all reset the anchor.
 
-### 9.2 电流保护（粗粒度后备）
+> The old macros `STALL_SPEED_THRESH` / `STALL_SPEED_THRESH_STARTUP` are still defined in `app_config.h` but are no longer used by the new logic.
 
-`control_protection.c`（`app_config.h:118-131`）：
+### 9.2 Current-based protection (coarse backstop)
 
-- 过流：≥ `OVERCURRENT_LIMIT_MA`(1000 mA) 持续 `OVERCURRENT_TRIP_MS`(200 ms)。
-- 堵转电流：≥ `STALL_CURRENT_LIMIT_MA`(800 mA) + 角度冻结，持续 `STALL_CURRENT_TRIP_MS`(500 ms)。
-- 仅在**非标定**期间生效。
+`control_protection.c` (`app_config.h:135-151`):
 
-> **硬件结论（2026-06）**：本蜗杆电机正常运行/加速电流峰值 < 0.8 A，与堵转电流（~0.7–0.8 A）重叠，**不存在**既能在真堵转触发、又不在正常运动误触发的电流阈值。因此**角度冻结堵转是主保护**，电流限值仅作粗粒度过流后备，保持规格书 V1.4 值。
+- Overcurrent: ≥ `OVERCURRENT_LIMIT_MA`(1000 mA) for `OVERCURRENT_TRIP_MS`(200 ms).
+- Current stall: ≥ `STALL_CURRENT_LIMIT_MA`(800 mA) **and no net shaft progress**, for `STALL_CURRENT_TRIP_MS`(500 ms).
+- Active only **outside calibration and outside the startup phase** (the startup kick spikes current; `main.c` only re-anchors, never accumulates, during the startup phase).
 
-### 9.3 状态与故障码
+The current stall also moved from a "per-cycle whole-degree compare" to **centi-degree net-progress** tracking: the angle is passed in centi-degrees (×100), and the shaft must accumulate `STALL_CURRENT_PROGRESS_CENTIDEG=20` (0.20°, ≈0.4°/s floor, above the MT6701 jitter of ~0.04°) to reset the anchor; otherwise it accumulates to `STALL_CURRENT_TRIP_MS` and is judged stalled.
 
-| 状态码（`app_config.h:106-110`） | 值 | 故障码（`:112-116`） | 值 |
-|------|----|------|----|
+**Per-command re-trigger grace** (`ControlProtectionOnMotionCommand`): every motion command clears the current-stall window accumulated against the previous command and grants a `STALL_RECOVERY_GRACE_MS=300 ms` anchored grace — a motor restarting from standstill (typically right after a stall fault was cleared by a new command) draws near-stall current while breaking static friction, and the grace prevents an immediate re-trip on the stale window (the "a stalled node never accepts a new command" failure). The reset fires **only for motion frames**; QUERY/ESTOP/CONFIG frames do not trigger it, and overcurrent (a hard electrical limit) is unaffected.
+
+> **Hardware finding (2026-06)**: on this worm motor the running/accelerating current peak (<0.8 A) overlaps the stall current (~0.7–0.8 A), so **no** current threshold can both trip on a true stall and stay clear of normal motion. Therefore **net-progress stall is the primary protection**, and the current limits are kept at the HW Spec V1.2 values (overcurrent 1.0 A, stall 0.8 A / 500 ms) as a coarse overcurrent backstop only.
+
+### 9.3 Status & fault codes
+
+| Status code (`app_config.h:113-117`) | Value | Fault code (`:119-123`) | Value |
+|------|-------|------|-------|
 | `MOTOR_STATUS_IDLE` | 0 | `MOTOR_FAULT_NONE` | 0 |
 | `MOTOR_STATUS_RUNNING` | 1 | `MOTOR_FAULT_STALL` | 1 |
 | `MOTOR_STATUS_ARRIVED` | 2 | `MOTOR_FAULT_TIMEOUT` | 2 |
 | `MOTOR_STATUS_ERROR` | 3 | `MOTOR_FAULT_SENSOR` | 3 |
 | `MOTOR_STATUS_SENSOR_ERROR` | 4 | `MOTOR_FAULT_OVERCURRENT` | 4 |
 
-故障锁存并经 CAN 反馈上报，需 e-stop/清故障后恢复。
+Faults latch and are reported over CAN; recovery needs an e-stop / fault clear.
 
 ---
 
-## 10. 自动标定
+## 10. Auto-calibration
 
-通过端到端机械限位扫描，建立原始编码器角 → 操作窗口的映射，存入最后 1 KB Flash（CRC 校验）。触发：开机若无有效标定即运行；或任意时刻经 CAN `CONFIG ext_cmd=0xA5`（可广播 `target_id=0` 让所有节点同时重标定）。ESP32 主控在收到 `CALIB` / `{"action":"calibrate"}` 时下发，并把各节点的限位/结果事件帧转成 JSON 回传。
+An end-to-end mechanical-limit sweep establishes the raw-encoder-angle → operating-window mapping, persisted to the last 1 KB of Flash (CRC-checked). Triggers: at boot if no valid calibration is stored; or at any time over CAN via `CONFIG ext_cmd=0xA5` (broadcastable with `target_id=0` to recalibrate every node at once). The ESP32 master issues this on a `CALIB` / `{"action":"calibrate"}` host command and forwards each node's limit/result event frames as JSON.
 
-### 10.1 标定状态机（`main.c`，参数见 `app_config.h:59-63`）
+### 10.1 Calibration state machine (`main.c`, parameters in `app_config.h:60-63`)
 
 ```
 IDLE
- └─(0xA5 / UART CALIB)→ 紧急停 + 清角度映射 → FORWARD_SETTLE (pwm=3000)
-      FORWARD_SETTLE   正向驱动，稳定 CALIBRATION_SETTLE_CYCLES=30 周期(300 ms)
-      FORWARD_SEARCH   继续正向，编码器稳定 CALIBRATION_STABLE_CYCLES=80 周期(800 ms)
-                       → 记录 raw_at_max_deg
-      REVERSE_SETTLE   反向，稳定 30 周期
-      REVERSE_SEARCH   继续反向，稳定 → 记录 raw_at_min_deg
-      DONE             计算跨度 → 存 Flash @0x0801FC00 → 发 0xA6 结果事件 → IDLE
-      (超时/错误)      CalibrationFail → IDLE → 发错误事件
+ └─(0xA5 / UART CALIB)→ e-stop + clear angle map → FORWARD_SETTLE (pwm=3000)
+      FORWARD_SETTLE   drive forward, settle CALIBRATION_SETTLE_CYCLES=30 cycles (300 ms)
+      FORWARD_SEARCH   keep forward, encoder stable CALIBRATION_STABLE_CYCLES=80 cycles (800 ms)
+                       → record raw_at_max_deg
+      REVERSE_SETTLE   reverse, settle 30 cycles
+      REVERSE_SEARCH   keep reverse, stable → record raw_at_min_deg
+      DONE             compute span → store Flash @0x0801FC00 → send 0xA6 result event → IDLE
+      (timeout/error)  CalibrationFail → IDLE → send error event
 ```
 
-稳定判据：编码器原始计数变化 < `CALIBRATION_RAW_STABLE_THRESHOLD=2` 计数；超时上限 `CALIBRATION_MAX_CYCLES=1200` 周期。
+Stability criterion: raw-count change < `CALIBRATION_RAW_STABLE_THRESHOLD=2` counts; timeout cap `CALIBRATION_MAX_CYCLES=1200` cycles.
 
-### 10.2 标定存储
+### 10.2 Calibration storage
 
-`calib_storage.h` 结构存于 `0x0801FC00`，含 `raw_at_min_deg`/`raw_at_max_deg`/`mapped_min_deg`/`mapped_max_deg` + CRC32（多项式 0xEDB88320）。该页在 app/引导器升级时均不擦除；CRC 失败则下次开机重新标定。
+The `calib_storage.h` struct is stored at `0x0801FC00`, holding `raw_at_min_deg`/`raw_at_max_deg`/`mapped_min_deg`/`mapped_max_deg` + CRC32 (poly 0xEDB88320). The page is never erased during an app/bootloader update; a CRC failure forces recalibration on the next boot.
+
+> **Direction anchoring (not raw-value anchoring)**: the reverse end stop (reached by −PWM) always maps to angle 0 (height 0), and the forward end stop (reached by +PWM) always maps to the max (height 254). `Mt6701SetAngleMap` carries the **signed** raw span, so whether the encoder/magnet were assembled with `forward_raw > reverse_raw` or the reverse, "increasing height" always corresponds to the same physical direction (rotor outward). Both raw orderings are covered by host unit tests.
 
 ---
 
-## 11. 固件升级（OTA over CAN）
+## 11. Firmware update (OTA over CAN)
 
-整套固件可经 CAN 现场升级，分两个阶段（详见 [FIRMWARE_OVER_CAN.md](FIRMWARE_OVER_CAN.md)）：
+APM32 slave applications — and the bootloader itself — are field-updatable **over the CAN bus**, driven from the ESP32-C3 master's UART; no SWD probe is needed once the bootloader is installed. This section is the architecture / wire-protocol reference. The **operator runbook** (flashing one board or the whole bus) lives in the README.
 
-| 阶段 | 目标区 | 写入方 | 触发 |
-|------|--------|--------|------|
-| **A（app）** | 0x08004000–0x0801FBFF（111 KB） | 引导器 | `CONFIG ext_cmd=0xB0` 软复位进引导器 |
-| **B（引导器）** | 0x08000000–0x08003FFF（16 KB） | 运行态 app | `CONFIG ext_cmd=0xB2` → `bootloader_update.c` |
+> **Status / validation**: the protocol state machine is covered by host unit tests (`tests/host/motor`, including a 16 KB boot-region backend). The bootloader (5.7 KB / 16 KB) and relinked app (18 KB / 111 KB) build and fit. The **app-region** CAN update (phase A) is hardware-validated on all 6 nodes. The **bootloader update over CAN** (phase B / `OTABL`) is **new and NOT yet hardware-validated** — validate phase B on a sacrificial board with stable power and an SWD probe attached before relying on it.
 
-引导器**不能改写自身**，引导区由 app 写；app 区由引导器写。标定页全程保留。
+### 11.1 Flash layout & components
 
-### 11.1 CAN 线缆协议（`common/ota_protocol.h`）
+| Region | Address | Size | Contents |
+|--------|---------|------|----------|
+| Bootloader | `0x08000000` | 16 KB | CAN receiver; updatable over CAN by the app (phase B) |
+| Application | `0x08004000` | 111 KB | the image transferred over CAN |
+| Calibration | `0x0801FC00` | 1 KB | MT6701 map, **preserved** across updates |
 
-主机→主控走 XMODEM-1K（UART），主控桥接为 CAN 帧（`0x7DD`下行 / `0x7DE`上行）：
+Both code regions are field-updatable over CAN; only the very first install (or a brick recovery) needs SWD — a blank chip has nothing running to receive CAN frames. Single source of truth: `common/ota_layout.h`.
+
+| Piece | Path | Role |
+|-------|------|------|
+| Protocol state machine | `common/ota_protocol.{c,h}` | Pure-C, HAL-independent receive logic + CRC32; shared by bootloader, app-side bootloader updater, and host tests |
+| Bootloader | `motor_control_apm32/bootloader/` | Wires the protocol to FMC flash + CAN; decides app-vs-update at boot; writes the **app** region |
+| App hooks | `motor_control_apm32/app` (`WITH_BOOTLOADER`) | Linked at `0x08004000`, sets `VTOR`, handles the reboot-to-bootloader CAN command (and hands its enumerated node id to the bootloader in `BKP_DR2`) |
+| App-side bootloader updater | `app/Source/bootloader_update.c` | The same protocol state machine with a backend pointed at the **boot** region; entered by CONFIG `0xB2`, writes `0x08000000` |
+| Master bridge | `ble_esp32/main/app/ota.c` | XMODEM-1K over UART → CAN OTA frames |
+| Host tool | `motor_control_apm32/tools/ota_flash.py` | Sends the header + XMODEM-1K image to the master |
+
+### 11.2 Boot decision (`bl_main.c`)
+
+On reset the bootloader:
+
+1. Reads **BKP_DR1**. If it holds `0xB007` (the app requested an update), it clears the flag and stays in the bootloader waiting for a transfer. BKP survives the soft reset, so the trigger is reliable.
+2. Else checks the app's reset vector (`0x08004000`: initial SP in RAM, reset PC in the app region with the Thumb bit set). If **invalid** (e.g. a half-finished update) it stays in the bootloader — a bad image always comes back here for recovery.
+3. Else listens ~300 ms for any OTA frame (lets a master force recovery on a healthy node), then **jumps to the app** if none arrives.
+
+A fast LED blink (PB2, ~5 Hz) indicates the bootloader is running/waiting.
+
+### 11.3 CAN wire protocol (`common/ota_protocol.h`)
+
+Requests (master→slave) on standard id **`0x7DD`**; responses on **`0x7DE`** — well clear of the motor protocol. CRC-32 = poly `0xEDB88320` (same as calibration storage). The host→master leg is XMODEM-1K over UART; the master bridges it to CAN frames.
 
 ```c
 #define OTA_OP_START 0xA0   /* [1]=node [2..5]=size LE32 */
-#define OTA_OP_DATA  0xA1   /* [1]=seq8 [2..7]=≤6 字节负载 */
+#define OTA_OP_DATA  0xA1   /* [1]=seq8 [2..7]=≤6 data bytes */
 #define OTA_OP_END   0xA2   /* [1..4]=crc32 LE32 */
-#define OTA_OP_GO    0xA3   /* 提交并跳转 */
+#define OTA_OP_GO    0xA3   /* commit and jump */
 #define OTA_OP_PING  0xA4   /* [1]=node */
 #define OTA_ST_ACK   0x50   /* [1]=op [2]=next_seq */
 #define OTA_ST_NAK   0x51   /* [1]=op [2]=err [3]=expected_seq */
-#define OTA_ST_DONE  0x53   /* 传输成功 */
+#define OTA_ST_PONG  0x52   /* [1]=node [2]=ver [3]=state */
+#define OTA_ST_DONE  0x53   /* transfer succeeded */
 ```
 
-- **停等协议**：主控每发 1 个 DATA 帧，等 ACK 再发下一帧。
-- **8 位滚动序号**：检测并忽略重复帧。
-- **CRC32**：END 时整体校验，多项式 0xEDB88320；不匹配则重新 START（重擦除）。
-- Flash 后端按 1 KB 页擦除、32 位字对齐写入（`FMC_ErasePage` / `FMC_ProgramWord`，前后 `FMC_Unlock`/`Lock`）。
+- **Stop-and-wait**: the master sends one DATA frame and waits for its ACK before the next.
+- **8-bit rolling sequence**: a dropped frame → timeout → resend; a duplicate (lost ACK) is re-ACKed without re-writing flash.
+- **CRC32**: whole-image check at END (poly 0xEDB88320); a mismatch forces a fresh START (re-erase) before any retry.
+- The Flash backend erases by 1 KB page and programs 32-bit-word-aligned (`FMC_ErasePage` / `FMC_ProgramWord`, bracketed by `FMC_Unlock`/`Lock`); a partial final word is padded with `0xFF`.
+- Only one node updates at a time: START is addressed to a specific node id, so other powered nodes ignore the session and avoid ACK collisions.
 
-### 11.2 引导器启动决策（`bl_main.c`）
+The bootloader knows its own node id because the app writes its runtime-enumerated id into `BKP_DR2` just before rebooting into the bootloader (the id is no longer kept in Flash). A board whose app never ran has no id in `BKP_DR2` and falls back to `MY_MOTOR_ID`; a broadcast OTA (`node = 0xFF`) still reaches it.
 
-1. 读 `BKP_DR1`，若为 `0xB007`（app 请求停留）→ 留在引导器。
-2. 否则检查 app 复位向量（`0x08004000`：栈指针在 RAM 范围、PC 合法）→ 监听 ~300 ms OTA。
-3. 否则跳转到 app。
+### 11.4 Updating the whole firmware (bootloader + app)
 
-> **风险提示**：阶段 B（升级引导器）有掉电变砖风险，且尚未硬件验证；阶段 A（升级 app）已在 6 节点上硬件验证。基准台上从机请用 SWD 刷写而非 OTA（可复现的 "block 8" OTA 卡墙问题，host ACK 超时已调到 3 s、UART 环形缓冲扩到 4 KB，复测待定）。
+The bootloader cannot rewrite itself — a chip cannot erase the pages it is executing from. So updating the **entire** firmware over CAN is done in two phases, each with a writer that never touches its own region:
+
+| Phase | Writer | Writes | Entered by | Host header |
+|-------|--------|--------|-----------|-------------|
+| **A (app)** | bootloader | app region `0x08004000` (111 KB) | reboot into bootloader (CONFIG `0xB0`) | `OTA,<node>,<size>,<crc>` |
+| **B (bootloader)** | running app | boot region `0x08000000` (16 KB) | app bootloader-receive mode (CONFIG `0xB2`) → `bootloader_update.c` | `OTABL,<node>,<size>,<crc>` |
+
+Phase B reuses the exact same `ota_protocol.c` state machine and the same `0x7DD`/`0x7DE` ids — only the flash backend differs (it targets the 16 KB boot region, capacity-checked at START). The running app already knows its enumerated node id, so per-node targeting works without the `BKP_DR2` hand-off the bootloader needs. The calibration page is preserved throughout. The operator tooling always flashes the **app first** (a safe state) before the bootloader.
+
+> **⚠️ Brick risk — phase B only.** From the moment phase B's START erases the boot region until the new image is verified and committed, the node has no valid bootloader; a power loss in that ~seconds window leaves the reset vector erased → HardFault on next reset → **SWD recovery only**. Built-in mitigations: the app is the writer (a *failed transfer* leaves the node running the app and the master can retry — only physical power loss bricks it), the new boot vector is sanity-checked before the reset, and an oversize image is rejected at START. Operationally: keep power stable during phase B, send only a known-good bootloader `.bin`, and do not power-cycle a node whose phase B was interrupted until it has been re-flashed.
+
+### 11.5 Recovery
+
+- A node with an invalid/half-written app **stays in the bootloader** and keeps answering PING, so re-running the app update recovers it — no SWD.
+- A **failed phase-B transfer** that did not lose power leaves the node running its app, so re-running the bootloader step recovers it over CAN. Only a power loss *during* the boot-region write needs SWD.
+- If the bootloader is lost (corrupted, or power lost mid-phase-B), reinstall over SWD with `tools/flash_bootloader_and_app.command`.
+- The 1 KB calibration page is never erased by an update, so calibration survives.
+
+> Known bench issue: a reproducible "block 8" OTA wall on the bench rig (host ACK timeout has been raised to 3 s, UART ring buffer enlarged to 4 KB; re-test pending). On the bench, flash slaves over SWD rather than OTA.
 
 ---
 
-## 12. 主程序流程
+## 12. Main program flow
 
-### 12.1 启动序列（`main.c`）
+### 12.1 Startup sequence (`main.c`)
 
 ```
 SystemClockConfig()   HSE 8 MHz → PLL 72 MHz
-NodeIdInit()          读芯片 UID，state=UNSET
-BoardGpioInit()       电机/CAN/I²C/LED/UART 引脚
-BoardCanInit()        CAN 50 kbps，过滤主控指令 + 枚举帧
+NodeIdInit()          read chip UID, state=UNSET
+BoardGpioInit()       motor/CAN/I²C/LED/UART pins
+BoardCanInit()        CAN 50 kbps, filter master commands + enum frames
 BoardPwmInit()        TIM3_CH4 @ 5 kHz
-Mt6701Init()          I²C 软件初始化
-CalibStorageLoad()    从 Flash 载入角度映射（或标记无效）
-motor_ctrl_init()     设 PD 增益、清故障
+Mt6701Init()          software I²C init
+CalibStorageLoad()    load angle map from Flash (or mark invalid)
+motor_ctrl_init()     set PD gains, clear faults
 SystemStateSet(STOPPED)
 ```
 
-### 12.2 主控制循环（10 ms 周期）
+### 12.2 Main control loop (10 ms period)
 
 ```
-1. CanServicePoll()                       处理枚举应答
-2. while CanServiceReceiveCommand(&cmd)    排空 RX FIFO
-       ProcessCanCommand(&cmd)             分发 QUERY/CONTROL/CONFIG/ESTOP
-3. nowAngle = motor_ctrl_get_angle()       读 MT6701，更新读错计数
-4. if 标定中: CalibrationUpdate()          推进标定状态机
-5. ControlProtectionUpdate(curMa, angle)   过流/堵转电流检测（非标定时）
-6. if 故障: motor_ctrl_force_fault()
-7. motor_ctrl_update(&s_motor, nowAngle)   PD 闭环 + 角度冻结堵转 + 到位判定
-8. if 状态变化: CanServiceSendFeedback()   反馈主控
-9. 上报计时到 report_ms → CanServiceSendFeedback()
+1. CanServicePoll()                       handle enumeration replies
+2. while CanServiceReceiveCommand(&cmd)    drain RX FIFO
+       ProcessCanCommand(&cmd)             dispatch QUERY/CONTROL/CONFIG/ESTOP
+3. nowAngle = motor_ctrl_get_angle()       read MT6701, update read-error count
+4. if calibrating: CalibrationUpdate()     advance calibration state machine
+5. ControlProtectionUpdate(curMa, angleCenti)  overcurrent/current-stall (outside calib & startup; angle in centi-deg ×100)
+6. if fault: motor_ctrl_force_fault()
+7. motor_ctrl_update(&s_motor, nowAngle)   PD closed loop + net-progress stall + arrival decision
+8. if state changed: CanServiceSendFeedback()  feed back to master
+9. report timer hits report_ms → CanServiceSendFeedback()
 ```
 
-时序常量：`CONTROL_LOOP_MS=10`、`DEFAULT_REPORT_MS=1000`、`DEFAULT_TIMEOUT_MS=6000`（`app_config.h:44-46`）。
+Timing constants: `CONTROL_LOOP_MS=10`, `DEFAULT_REPORT_MS=1000`, `DEFAULT_TIMEOUT_MS=6000` (`app_config.h:44-46`).
+
+> Build, flash, and HIL-test instructions for this firmware are in the [README](../README.md).
 
 ---
 
-## 13. 构建与烧录
+# Part 2 · ESP32-C3 master/gateway firmware
 
-完整工具链见 [DEV_ENV.md](../motor_control_apm32/docs/DEV_ENV.md)。
-
-### 13.1 GCC + CMake（推荐 CLI/CI）
-
-```bash
-conda env create -f environment.yml && conda activate apm32-dev
-./motor_control_apm32/tools/bootstrap_macos.sh        # 一次性：arm-none-eabi-gcc / openocd / stm32flash
-
-cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-gcc \
-      -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build motor_control_apm32/app/build-gcc
-```
-
-可选开关：`-DWITH_BOOTLOADER=ON|OFF`（默认 ON，链接到 0x08004000）、`-DBUILD_TEST_FIRMWARE=ON`（加入 UART 命令行）。Keil 工程：`app/Project/DC_Motor_APM32.uvprojx`（遗留）。
-
-### 13.2 烧录（SWD）
-
-首次安装需同时刷引导器 + app：
-
-```bash
-./motor_control_apm32/tools/flash_bootloader_and_app.command   # bl@0x08000000 + app@0x08004000
-```
-
-之后 app 可经 CAN 现场升级（见 [FLASHING_ALL_BOARDS_OVER_CAN.md](FLASHING_ALL_BOARDS_OVER_CAN.md)）。
-
-其他工具脚本（`motor_control_apm32/tools/`）：`flash_and_monitor.command`（构建+刷+监视）、`probe_and_flash.command`（用 AIRCR 软复位，绕过未接 NRST）、`start_openocd.command`、`monitor_uart.command`。
-
-> **NRST 注意**：6 针 SWD/UART 排针**未引出 NRST**，OpenOCD 的 `program`/`reset halt` 无法 reset-halt。`probe_and_flash.command` 用 `SYSRESETREQ`（AIRCR `0xE000ED0C`）软复位规避，日志里的 `Error: BUG: can't assert SRST` 是无害的。`stm32flash` 的 UART ISP 在此排针上**无法工作**（无 NRST 脉冲进入芯片自带 bootloader）。
+> Scope: ESP32-C3 BLE/CAN gateway firmware (`ble_esp32/`)
+> Build framework: ESP-IDF 6.0.1
 
 ---
 
-## 14. 测试（HIL）
+## 13. Master overview
 
-构建测试固件（含 UART 命令行）→ 刷写 → 跑 pytest。完整指南见 [TESTING.md](../motor_control_apm32/docs/TESTING.md)。
+`ble_esp32/` is the BLE/CAN gateway firmware on the **ESP32-C3-MINI-1-H4** (RISC-V, 4 MB Flash, native USB), with **no local motor and no MT6701** — a pure supervise/forward role. Responsibilities:
 
-```bash
-cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-test \
-      -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
-      -DBUILD_TEST_FIRMWARE=ON
-cmake --build motor_control_apm32/app/build-test
+- Receive iOS/Web host commands over **BLE (NUS protocol) + UART0 (115200 8N1)**;
+- After validation, forward them over **CAN (50 kbps)** to the APM32 slaves;
+- Aggregate slave feedback and return it as **JSON** over both BLE and UART;
+- Bridge firmware OTA (host UART XMODEM-1K ↔ slave bootloader CAN frames);
+- Drive the local UI: 1 on-board WS2816C status LED + 2 external WS2812 strips + 3 buttons.
 
-cd tests/integration/hil_motor
-APM32_PORT=/dev/cu.wchusbserial* pytest . -m "smoke or can or motion"   # motion 会驱动电机
-pytest . -s -m manual                                                   # 交互式堵转测试
-```
+> **C3-MINI-1 note**: GPIO11–17 are bonded to the internal SPI Flash and **cannot be used as I/O**.
 
-测试分层（`tests/README.md`）：`host/`（C 单元测试，无硬件）、`integration/`（HIL pytest：`hil_motor` + `hil_master`）、`python/`（BLE CLI 工具）、`web/`、`ios/`。
+### 13.1 Key specifications
 
----
-
-# 第二部分 · ESP32-C3 主控/网关固件
-
-> 适用对象：ESP32-C3 BLE/CAN 网关固件（`ble_esp32/`）
-> 构建框架：ESP-IDF 6.0.1
-
----
-
-## 15. 主控概述
-
-`ble_esp32/` 是 **ESP32-C3-MINI-1-H4**（RISC-V，4 MB Flash，原生 USB）上的 BLE/CAN 网关固件，**无本地电机、无 MT6701**，是纯监管/转发角色。职责：
-
-- 经 **BLE（NUS 协议）+ UART0（115200 8N1）**接收 iOS/Web 主机指令；
-- 校验后经 **CAN（50 kbps）**转发给 APM32 从机；
-- 聚合从机反馈，以 **JSON** 同时回传 BLE 与 UART；
-- 桥接固件 OTA（主机 UART 的 XMODEM-1K ↔ 从机引导器 CAN 帧）；
-- 驱动本地 UI：1 颗板载 WS2816C 状态灯 + 2 条外接 WS2812 灯带 + 3 个按键。
-
-> **C3-MINI-1 注意**：GPIO11–17 绑定到内部 SPI Flash，**不可用作 I/O**。
-
-### 15.1 关键指标
-
-| 项目 | 取值 | 来源 |
-|------|------|------|
-| 芯片 | ESP32-C3-MINI-1-H4 | `board_config.h:8` |
+| Item | Value | Source |
+|------|-------|--------|
+| Chip | ESP32-C3-MINI-1-H4 | `board_config.h:8` |
 | ESP-IDF | 6.0.1 | `sdkconfig` |
-| CAN | TX=IO7、RX=IO6、50 kbps | `board_config.h:24,27`、`hal_can_esp32.c` |
-| UART | UART0，115200 8N1，RX 环 4 KB | `board_config.h:17`、`hal_uart_esp32.c` |
-| BLE 设备名 | `"VeryFun BLE"` | `sdkconfig` |
-| BLE 服务/特征 | 0xFFE0 / TX 0xFFE1（Notify）/ RX 0xFFE2（Write） | `hal_ble_esp32.c:37-39` |
-| 控制循环 | 10 ms | `app_config.h:80` |
-| 状态灯 | WS2816C @ IO0（SPI2_HOST 后端） | `board_config.h:45,48` |
-| 灯带 | 2×WS2812，6 灯/条，IO4(RMT1)/IO5(RMT2) | `board_config.h:75,78,81` |
-| 按键 | BUT1=IO3、BUT2=IO10、BOOT=IO9（低有效上拉） | `board_config.h:55,58,68` |
+| CAN | TX=IO7, RX=IO6, 50 kbps | `board_config.h:24,27`, `hal_can_esp32.c` |
+| UART | UART0, 115200 8N1, 4 KB RX ring | `board_config.h:17`, `hal_uart_esp32.c` |
+| BLE device name | `"VeryFun BLE"` | `sdkconfig` |
+| BLE service/characteristics | 0xFFE0 / TX 0xFFE1 (Notify) / RX 0xFFE2 (Write) | `hal_ble_esp32.c:37-39` |
+| Control loop | 10 ms | `app_config.h:80` |
+| Status LED | WS2816C @ IO0 (SPI2_HOST backend) | `board_config.h:45,48` |
+| Strips | 2×WS2812, 6 LEDs each, IO4(RMT1)/IO5(RMT2) | `board_config.h:75,78,81` |
+| Buttons | BUT1=IO3, BUT2=IO10, BOOT=IO9 (active-low pull-up) | `board_config.h:55,58,68` |
 
 ---
 
-## 16. 三层架构
+## 14. Three-layer architecture
 
-代码按 **config / hal / app** 三层组织，便于移植到其他芯片（替换 HAL 实现，保留 app 与 `hal_*.h` 接口）：
+The code is organized in three layers — **config / hal / app** — to ease porting to other chips (swap the HAL implementation, keep the app and the `hal_*.h` interfaces):
 
 ```
-config/   board_config.h（引脚/外设参数）、app_config.h（控制常量/CAN ID）
+config/   board_config.h (pins/peripheral params), app_config.h (control constants/CAN IDs)
    │
-app/      与芯片无关的应用逻辑
+app/      chip-independent application logic
    │  gateway · ble_message · buttons · indicator · lightshow
    │  height_map · config_mgr · enum_logic · enum_manager · ota
-   │  （调用 hal_* 接口）
-hal/      硬件抽象接口 hal_*.h  +  ESP32 实现 hal_*_esp32.c
+   │  (call the hal_* interfaces)
+hal/      hardware-abstraction interfaces hal_*.h  +  ESP32 impl hal_*_esp32.c
           NimBLE / TWAI / UART / led_strip(RMT,SPI) / GPIO / NVS / timer
    │
-main.c    启动初始化、各任务、10 ms 主循环
+main.c    startup init, tasks, 10 ms main loop
 ```
 
-### 16.1 源文件清单
+### 14.1 Source-file inventory
 
-**app/（应用逻辑）：**
+**app/ (application logic):**
 
-| 文件 | 职责 |
-|------|------|
-| `gateway.c/.h` | 指令解析、电机队列顺序执行、CAN 收发、标定/枚举处理（核心） |
-| `ble_message.c/.h` | JSON 双通道发送（同时发 UART0 + BLE），256 B 内部缓冲 |
-| `buttons.c/.h` | 3 按键去抖与按下/长按检测（BOOT 长按 1.5 s 触发全总线标定） |
-| `indicator.c/.h` | 板载状态灯颜色/闪烁状态机（红=错误、蓝=收令、绿=CAN 活动、闪=标定中） |
-| `lightshow.c/.h` | 2 条灯带各自 5 种模式（OFF→SOLID→BLINK→BREATHE→RAINBOW） |
-| `height_map.c/.h` | 角度 ↔ 高度（0–254）正弦映射（操作窗口 1.5°–71.5°） |
-| `config_mgr.c/.h` | 运行时配置持久化（NVS），开机加载，CFG 命令后重广播给从机 |
-| `enum_logic.c/.h` | 纯枚举逻辑（可在主机端单测）：折叠 ACK 观测、检测冲突/缺失、输出 ASSIGN |
-| `enum_manager.c/.h` | 枚举驱动：周期发 POLL、收 ACK、调用 logic、广播 ASSIGN |
-| `ota.c/.h` | XMODEM-1K（主机 UART）→ CAN 引导器（0x7DD/0x7DE）桥接 |
+| File | Responsibility |
+|------|----------------|
+| `gateway.c/.h` | Command parsing, sequential motor-queue execution, CAN send/receive, calibration/enumeration handling (core) |
+| `ble_message.c/.h` | JSON dual-channel send (UART0 + BLE simultaneously), 256 B internal buffer |
+| `buttons.c/.h` | 3-button debounce and press/long-press detection (BOOT long-press 1.5 s triggers a whole-bus calibration) |
+| `indicator.c/.h` | On-board status-LED color/blink state machine (red=error, blue=command received, green=CAN activity, blink=calibrating) |
+| `lightshow.c/.h` | 5 modes per strip (OFF→SOLID→BLINK→BREATHE→RAINBOW) |
+| `height_map.c/.h` | Angle ↔ height (0–254) sine mapping (operating window 1.5°–71.5°) |
+| `config_mgr.c/.h` | Runtime config persistence (NVS), load at boot, rebroadcast to slaves after a CFG command |
+| `enum_logic.c/.h` | Pure enumeration logic (host-side unit-testable): fold ACK observations, detect conflicts/missing, output ASSIGN |
+| `enum_manager.c/.h` | Enumeration driver: periodic POLL, receive ACK, call logic, broadcast ASSIGN |
+| `ota.c/.h` | XMODEM-1K (host UART) → CAN bootloader (0x7DD/0x7DE) bridge |
 
-**hal/（硬件抽象 + ESP32 实现）：**
+**hal/ (hardware abstraction + ESP32 impl):**
 
-| 文件 | 职责 |
-|------|------|
-| `hal_ble_esp32.c` | NimBLE GATT 服务（NUS UUID），MTU 512，单连接 |
-| `hal_can_esp32.c` | TWAI 驱动（50 kbps），总线脱离恢复，收发计数 |
-| `hal_uart_esp32.c` | UART0 115200，4 KB RX 环（容纳 4× XMODEM-1K 包供 OTA 重传） |
-| `hal_led_esp32.c` | 板载 WS2816C（SPI2 后端，避让灯带的 RMT 通道），GRB |
-| `hal_strip_esp32.c` | 2 条 WS2812（RMT @ 10 MHz，48 mem_block_symbols） |
-| `hal_button_esp32.c` | GPIO 输入轮询（低有效，软件去抖） |
-| `hal_storage_esp32.c` | NVS 键值存储 |
-| `hal_system_esp32.c` | 延时、运行时间、tick |
+| File | Responsibility |
+|------|----------------|
+| `hal_ble_esp32.c` | NimBLE GATT service (NUS UUID), MTU 512, single connection |
+| `hal_can_esp32.c` | TWAI driver (50 kbps), bus-off recovery, tx/rx counters |
+| `hal_uart_esp32.c` | UART0 115200, 4 KB RX ring (holds 4× XMODEM-1K packets for OTA retransmit) |
+| `hal_led_esp32.c` | On-board WS2816C (SPI2 backend, avoiding the strips' RMT channels), GRB |
+| `hal_strip_esp32.c` | 2× WS2812 (RMT @ 10 MHz, 48 mem_block_symbols) |
+| `hal_button_esp32.c` | GPIO input polling (active-low, software debounce) |
+| `hal_storage_esp32.c` | NVS key-value store |
+| `hal_system_esp32.c` | Delay, uptime, tick |
 
-`main.c` 任务：`uart_rx_task`（按行累积主机命令 → `gateway_process_line()`）、`ble_rx_callback`（BLE 写累积到换行触发）、`diagnostics_task`（每 1 s 打印 SYS/BLE/CAN 状态，OTA 期间静默）、主循环（10 ms：CAN 健康检查 → 排空 RX → 电机队列推进 → indicator/button/lightshow tick → 周期上报）。
-
----
-
-## 17. BLE 接口（NimBLE GATT Server）
-
-主控是 BLE 外设（GATT Server），采用 **Nordic UART Service（NUS）**确保 iOS 兼容（`hal_ble_esp32.c`）：
-
-| 项 | 值 |
-|----|----|
-| 设备名 | `"VeryFun BLE"` |
-| 主服务 UUID | `0xFFE0` |
-| TX 特征 `0xFFE1` | NOTIFY（主控 → 主机） |
-| RX 特征 `0xFFE2` | WRITE / WRITE_NO_RSP（主机 → 主控） |
-| MTU | 512 字节 |
-| 最大连接 | 1（断开后自动重新广播） |
-
-数据流：主机写 RX 特征 → `ble_rx_callback` 累积到换行 → `gateway_process_line()`；主控经 `ble_message_send()` → TX 特征 Notify 回传。
-
-> 初始化健壮性：BLE 前的外设初始化被设为非致命，确保 BLE 始终能起来（避免"扫不到 VeryFun BLE"）。
+`main.c` tasks: `uart_rx_task` (accumulate host commands by line → `gateway_process_line()`), `ble_rx_callback` (BLE writes accumulated to a newline), `diagnostics_task` (print SYS/BLE/CAN status every 1 s, silent during OTA), and the main loop (10 ms: CAN health check → drain RX → advance motor queue → indicator/button/lightshow tick → periodic report).
 
 ---
 
-## 18. CAN/TWAI 与帧映射
+## 15. BLE interface (NimBLE GATT Server)
 
-**引脚/波特率**：TX=IO7、RX=IO6，`TWAI_TIMING_CONFIG_50KBITS()`，TX 队列 20、RX 队列 50（`board_config.h`、`hal_can_esp32.c`）。健康管理：总线脱离自动恢复（`twai_initiate_recovery()`），维护 TEC/REC 与 tx_ok/tx_fail/rx_count 计数供诊断。
+The master is a BLE peripheral (GATT Server) using the **Nordic UART Service (NUS)** for iOS compatibility (`hal_ble_esp32.c`):
 
-主控发出的帧统一用 `gateway_can_send_checked(id, data, len, retries, tag)`，失败会以 JSON 报错。下表为主控**主动发送**到 `MASTER_CAN_ID(0x000)` 的帧（`data[0]` 为命令字）：
+| Item | Value |
+|------|-------|
+| Device name | `"VeryFun BLE"` |
+| Primary service UUID | `0xFFE0` |
+| TX characteristic `0xFFE1` | NOTIFY (master → host) |
+| RX characteristic `0xFFE2` | WRITE / WRITE_NO_RSP (host → master) |
+| MTU | 512 bytes |
+| Max connections | 1 (re-advertises automatically after disconnect) |
 
-| 命令 | `data[0]` | 负载 | 来源 |
-|------|-----------|------|------|
-| 运动（每电机） | `0x05` | `[1]`=motor_id，`[2:3]`=pos_raw(大端，角度按 0–75° 归一到 0–65535)，`[4:5]`=speed(大端) | `gateway.c:601-612` |
-| 配置广播 | `0x02` | `[2:3]`=min_pwm，`[6]`=timeout_s，`[7]`=report_s | `gateway.c:291-309` |
-| 标定广播 | `0x02` | `[4]`=`CAN_CONFIG_CMD_CALIBRATE(0xA5)` | `gateway.c:168-172` |
-| 紧急停 | `0x03` | — | `gateway.c:788-791` |
+Data flow: host writes the RX characteristic → `ble_rx_callback` accumulates to a newline → `gateway_process_line()`; the master replies via `ble_message_send()` → TX characteristic Notify.
 
-> 注：从机侧基本模式定义见第 5.3 节（QUERY/CONTROL/CONFIG/ESTOP = 0x00–0x03）。运动帧的 `data[0]=0x05` 是主控为"按位置运动到目标"约定的命令字，由从机的位置控制路径执行。
+> Init robustness: peripheral init before BLE is made non-fatal so BLE always comes up (avoids "can't find VeryFun BLE").
 
-主控**接收并解析**的帧（`gateway_can_rx_handler`）：
+---
 
-| ID | 含义 | 处理 |
-|----|------|------|
-| `0x001`–`0x006` | 从机反馈：`data[0]>>5`=状态位、位置 | 转 JSON `{"motor":"DC","id":N,"status":...,"height":...}` |
+## 16. CAN/TWAI & frame mapping
+
+**Pins/baud**: TX=IO7, RX=IO6, `TWAI_TIMING_CONFIG_50KBITS()`, TX queue 20, RX queue 50 (`board_config.h`, `hal_can_esp32.c`). Health management: automatic bus-off recovery (`twai_initiate_recovery()`), maintaining TEC/REC and tx_ok/tx_fail/rx_count counters for diagnostics.
+
+The master sends all frames via `gateway_can_send_checked(id, data, len, retries, tag)`, which reports failures as JSON. The frames the master **actively sends** to `MASTER_CAN_ID(0x000)` (`data[0]` is the command byte):
+
+| Command | `data[0]` | Payload | Source |
+|---------|-----------|---------|--------|
+| Motion (per motor) | `0x05` | `[1]`=motor_id, `[2:3]`=pos_raw (big-endian, angle 0–75° normalized to 0–65535), `[4:5]`=speed (big-endian) | `gateway.c` `start_next_motor()` |
+| Config broadcast | `0x02` | `[2:3]`=min_pwm, `[6]`=timeout_s, `[7]`=report_s | `gateway.c` `handle_cfg()` |
+| Calibration broadcast | `0x02` | `[4]`=`CAN_CONFIG_CMD_CALIBRATE(0xA5)` | `gateway.c:189-208` |
+| Emergency stop | `0x03` | — | `gateway.c` `handle_estop()` |
+
+> Note: the slave-side base modes are defined in §5.3 (QUERY/CONTROL/CONFIG/ESTOP = 0x00–0x03). The motion frame's `data[0]=0x05` is the command byte the master uses for "move to target position", executed by the slave's position-control path.
+
+> **Enumeration is quiesced before a calibration broadcast**: before sending CALIBRATE, the BLE/UART task sets the `enum_manager` hold-off flag (`enum_manager` runs POLL/OFFER/ASSIGN on the main-loop task), so enumeration traffic stops immediately; it then delays to drain in-flight enum frames, then sends CALIBRATE with retries. Otherwise a high-priority ASSIGN frame could bump the single un-retried CALIBRATE and leave some boards uncalibrated.
+
+The frames the master **receives and parses** (`gateway_can_rx_handler`):
+
+| ID | Meaning | Handling |
+|----|---------|----------|
+| `0x001`–`0x006` | Slave feedback: `data[0]>>5`=status bits, position | → JSON `{"motor":"DC","id":N,"status":...,"height":...}` |
 | `0x7E1` | `ENUM_ACK`[id,uid32] | `enum_manager_on_ack()` |
-| `0x100+id` 事件 | 标定限位 `0xA7` / 结果 `0xA6` | 转 JSON 标定事件 |
-| `0x7DE` | OTA 响应（ACK/NAK/PONG/DONE） | OTA 状态机 |
+| `0x100+id` event | Calibration limit `0xA7` / result `0xA6` | → JSON calibration event |
+| `0x7DE` | OTA response (ACK/NAK/PONG/DONE) | OTA state machine |
 
 ---
 
-## 19. 主机命令集
+## 17. Host command set
 
-主机经 UART/BLE 发送文本行，由 `gateway_process_line()`（`gateway.c:881-937`）分发：
+The host sends text lines over UART/BLE, dispatched by `gateway_process_line()` (`gateway.c:1003`):
 
-| 命令 | 格式 | 效果 / CAN 映射 |
-|------|------|-----------------|
-| 运动 | `timestamp,h1,h2,h3,h4,h5,h6[,limit]`（CSV 高度 0–254） | 校验高度范围与相邻差，按序入队，逐个发运动帧（`data[0]=0x05`） |
-| 紧急停 | `{"action":"estop"}` | 清队列 + 广播 ESTOP（`0x03`） |
-| 查询 | `{"action":"query"}` | 上报网关状态并触发从机查询 |
-| 标定 | `CALIB` / `{"action":"calibration"}` | 广播 `CONFIG+0xA5`，收集限位/结果事件 |
-| 配置 | `CFG,max_diff,delay,min_pwm,timeout,report[,motor_start_delay]` | 存 NVS，广播配置帧给从机 |
-| OTA（app） | `OTA,node,size,crc32hex` + XMODEM-1K | 重启从机进引导器，桥接二进制刷 app 区 |
-| OTA（引导器） | `OTABL,node,size,crc32hex` + XMODEM-1K | 运行态 app 自刷引导区（有变砖风险） |
+| Command | Format | Effect / CAN mapping |
+|---------|--------|----------------------|
+| Motion | `timestamp,h1,h2,h3,h4,h5,h6[,limit]` (CSV heights 0–254) | Validate height range and adjacent difference, enqueue in order, send motion frames one by one (`data[0]=0x05`) |
+| E-stop | `{"action":"estop"}` | Clear queue + broadcast ESTOP (`0x03`) |
+| Query | `{"action":"query"}` | Report gateway status and trigger slave queries |
+| Calibrate | `CALIB` / `{"action":"calibration"}` | Quiesce enumeration, then broadcast `CONFIG+0xA5`, collect limit/result events |
+| Config | `CFG,max_diff,delay,min_pwm,timeout,report[,motor_start_delay]` | Store in NVS, broadcast config frame to slaves |
+| One-shot debug | `ONESHOT,<id>,<height>` | **Debug**: send a single CONTROL position frame directly to one node (no queue, no retry), reply `oneshot_sent`; out-of-range `id`/`height` errors |
+| OTA (app) | `OTA,node,size,crc32hex` + XMODEM-1K | Reboot the slave into the bootloader, bridge the binary to flash the app region |
+| OTA (bootloader) | `OTABL,node,size,crc32hex` + XMODEM-1K | Running app self-flashes the boot region (brick risk) |
 
-**电机队列**（`gateway.c:577-685`）：顺序执行，电机间等待 `motor_start_delay`（默认 800 ms）；遇堵转/超时跳过该电机并发 `queue_skip`/`queue_timeout` 事件。
+**Motor queue** (`gateway.c` `start_next_motor()`): sequential execution, waiting `motor_start_delay` (default 800 ms) between motors; on stall/timeout it skips that motor and emits a `queue_skip`/`queue_timeout` event.
 
-**运行时配置**（`config_mgr`，存 NVS）：`max_diff`(相邻高度差上限,默认 20.0)、`async_delay`、`min_pwm`(默认 3500)、`timeout_s`(默认 6)、`report_s`(默认 1)、`motor_start_delay`(默认 800)。
+**Runtime config** (`config_mgr`, in NVS): `max_diff` (adjacent-height-difference ceiling, default 20.0), `async_delay`, `min_pwm` (default 3500), `timeout_s` (default 6), `report_s` (default 1), `motor_start_delay` (default 800).
 
 ---
 
-## 20. 主机上报协议（JSON）
+## 18. Host reporting protocol (JSON)
 
-所有上报经 `ble_message_send()` **同时**发往 UART0 与 BLE。`id=0` 表示网关自身，`id=1–6` 为从机。完整 Schema 见 [HOST_REPORTING_PROTOCOL.md](HOST_REPORTING_PROTOCOL.md)。典型消息：
+All reports are sent via `ble_message_send()` to **both** UART0 and BLE simultaneously. `id=0` is the gateway itself; `id=1–6` are slaves. Messages are line-delimited JSON.
+
+> **Interface note (verified against `gateway.c` at `d0dccff`)**: motor feedback carries the position as **`height` (0–254)**, not an angle — the gateway converts angle ↔ height via its `height_map` sine mapping (operating window 1.5°–71.5°). The legacy host-protocol document (v1.0) that used `pos` in degrees and an angle range is superseded; the catalog below reflects the current firmware.
+
+### 18.1 Periodic & motor status
+
+Reported automatically every `report_s` seconds (default 1 s), and on every state change:
 
 ```json
-// 周期状态（每 report_s 秒）
-{"motor":"DC", "id":0, "status":"gateway_alive"}
-// 电机反馈
-{"motor":"DC", "id":1, "status":"running", "height":120}
-// 队列调度
+{"motor":"DC", "id":0, "status":"gateway_alive"}                   // gateway heartbeat
+{"motor":"DC", "id":1, "status":"running", "height":120}          // motor feedback
+{"motor":"DC", "id":1, "status":"arrived", "height":220}
+{"motor":"DC", "id":1, "status":"standby", "height":0}
+{"motor":"DC", "id":1, "status":"sensor_error", "msg":"Motor 1 encoder read failed", "height":0}
+{"motor":"DC", "id":1, "status":"sensor_recovered", "msg":"Motor 1 encoder recovered", "height":120}
+```
+
+Motor `status` values: `running` / `arrived` / `standby` / `sensor_error` / `sensor_recovered`.
+
+### 18.2 Queue scheduling
+
+The gateway runs motors sequentially (one at a time). Lifecycle events:
+
+```json
+{"motor":"DC", "status":"queue_created", "count":4, "msg":"Motors will run sequentially"}
 {"motor":"DC", "status":"queue_start", "id":2, "target":230.00}
+{"motor":"DC", "status":"queue_retry", "id":2, "attempt":1, "msg":"Stalled, re-issuing command"}
+{"motor":"DC", "status":"queue_done", "id":2}
 {"motor":"DC", "status":"queue_skip", "id":3, "msg":"Motor stalled"}
+{"motor":"DC", "status":"queue_timeout", "id":4, "msg":"Motor timeout, skipping"}
 {"motor":"DC", "status":"queue_complete", "msg":"All motors completed"}
-// 标定事件
-{"motor":"DC", "id":1, "status":"calibration_limit", "direction":"forward", "raw_angle":75.00, "raw_count":1234}
-{"motor":"DC", "id":1, "status":"calibrated", "reverse_raw":0.50, "forward_raw":74.80, "raw_span":74.30}
-// 错误
+```
+
+`queue_retry` re-issues the command to a stalled motor before giving up; on exhausting retries it emits `queue_skip`. A `queue_timeout` fires when waiting for a motor to arrive exceeds the queue wait window.
+
+### 18.3 Command responses
+
+```json
+{"motor":"DC", "status":"estop_triggered"}                                  // {"action":"estop"}
+{"motor":"DC", "id":1, "status":"queried", "height":225}                    // {"action":"query"}
+{"motor":"DC", "status":"oneshot_sent", "id":3, "height":120, "ok":true}    // ONESHOT,3,120
+{"motor":"DC", "status":"config_updated", "max_diff":20.0, "delay":50, "min_pwm":4500, "timeout":6, "report_rate":1, "motor_start_delay":800}   // CFG,...
+```
+
+### 18.4 Calibration events
+
+Sequence emitted in response to `CALIB` / `{"action":"calibrate"}` (the gateway first e-stops and clears the queue, then broadcasts `CONFIG+0xA5`):
+
+```json
+{"motor":"DC", "status":"calibration_started", "msg":"Calibration started for all nodes"}
+{"motor":"DC", "id":2, "status":"calibration_limit", "direction":"forward", "raw_angle":75.00, "raw_count":13011}
+{"motor":"DC", "id":2, "status":"calibration_limit", "direction":"reverse", "raw_angle":0.50, "raw_count":9335}
+{"motor":"DC", "id":2, "status":"calibrated", "msg":"Calibration succeeded", "reverse_raw":0.50, "forward_raw":74.80, "raw_span":74.30}
+{"motor":"DC", "status":"calibration_complete", "msg":"All calibration reports received"}
+```
+
+Failure / timeout:
+
+```json
+{"motor":"DC", "id":2, "status":"calibration_failed", "msg":"Calibration failed"}
+{"motor":"DC", "status":"calibration_timeout", "msg":"Calibration timed out"}
+```
+
+`calibration_complete` is emitted only after all `MOTOR_TOTAL_COUNT` (6) nodes report a result; with fewer nodes on the bus it ends with `calibration_timeout` after 30 s even though each present node calibrated successfully.
+
+### 18.5 OTA progress
+
+During an `OTA`/`OTABL` transfer the host UART carries the binary XMODEM stream, so `progress` frames go out over **BLE only**; `start` / `done` / `error` go to both channels:
+
+```json
+{"motor":"DC", "ota":"start", "id":2, "size":21760}
+{"ota":"progress", "sent":8192}
+{"motor":"DC", "ota":"done", "id":2}
+{"motor":"DC", "ota":"error", "msg":"target did not enter bootloader"}
+```
+
+### 18.6 Errors & warnings
+
+```json
+{"motor":"DC", "status":"error", "msg":"Timestamp expired"}                                  // stale command timestamp
+{"motor":"DC", "status":"error", "msg":"Height out of range"}                                // commanded height outside 0–254
+{"motor":"DC", "status":"error", "msg":"Adjacent height limit exceeded! Max height diff is 20.0"}
+{"motor":"DC", "status":"error", "msg":"CAN transmit failed: broadcast_or_command, id=0x000"}
+{"motor":"DC", "status":"error", "msg":"ESTOP send failed after 3 retries"}
 {"motor":"DC", "status":"error", "msg":"CAN bus-off, recovering"}
+{"motor":"DC", "status":"warning", "msg":"CAN error: TEC=100, REC=98"}                       // TEC or REC > 96
 ```
 
-电机状态取值：`running` / `arrived` / `standby` / `error` / `sensor_error`。
+### 18.7 Channels & quick reference
+
+**Dual-channel output**: every message is sent over UART0 (115200 8N1, wired host) and BLE (NUS, iOS/wireless) simultaneously, via `ble_message_send()` / `ble_message_send_fmt()`.
+
+| Category | `status` values | Trigger |
+|----------|-----------------|---------|
+| Gateway heartbeat | `gateway_alive` | Timed (every `report_s`) |
+| Motor status | `running` / `arrived` / `standby` / `sensor_error` / `sensor_recovered` | Timed + event |
+| Queue | `queue_created` / `queue_start` / `queue_retry` / `queue_done` / `queue_skip` / `queue_timeout` / `queue_complete` | Event |
+| Command response | `estop_triggered` / `queried` / `oneshot_sent` / `config_updated` | Command |
+| Calibration | `calibration_started` / `calibration_limit` / `calibrated` / `calibration_complete` / `calibration_failed` / `calibration_timeout` | Command + CAN event |
+| OTA | `ota:start` / `ota:progress` / `ota:done` / `ota:error` | Command |
+| Errors / warnings | `error` / `warning` | Exception |
+
+**Host parsing tip**: `motor` is always `"DC"` and `status` is always present; `id`, `height`, `target`, and `msg` are conditional. Branch on `status`: queue states start with `queue_`, exception states are `error`/`warning`, and OTA messages carry an `ota` key instead of `status`.
 
 ---
 
-## 21. 节点 ID 枚举（主控侧）
+## 19. Node-ID enumeration (master side)
 
-与第 6 节（从机侧）配对。主控用 `enum_manager` 驱动，纯逻辑在 `enum_logic`（可在主机端单测，`test_enum_logic` 41/41 通过）：
+Pairs with §6 (slave side). The master drives it via `enum_manager`, with the pure logic in `enum_logic` (host-side unit-testable, `test_enum_logic` 41/41 passing):
 
-1. 广播 **`ENUM_POLL`（0x7E3）** 点名（空帧）。
-2. 从机回 **`ENUM_ACK`（0x7E1）** `[id, uid32]`。
-3. `enum_logic` 折叠观测：检测**冲突**（多个 UID 占同一 id → 随机保留一个、其余重定位）与**缺失**（连续若干周期无 ACK → 释放 id）。
-4. 对每个冲突广播 **`ENUM_ASSIGN`（0x7E2）** `[目标 id, 目标 uid32]`。
-5. 全部就绪后约 1 Hz 巡检；OTA/标定期间暂停。
+1. Broadcast **`ENUM_POLL` (0x7E3)** to roll-call (empty frame).
+2. Slaves reply **`ENUM_ACK` (0x7E1)** `[id, uid32]`.
+3. `enum_logic` folds the observations: detects **conflicts** (multiple UIDs on one id → keep one at random, relocate the rest) and **missing** (no ACK for several cycles → release the id).
+4. For each conflict it broadcasts **`ENUM_ASSIGN` (0x7E2)** `[target id, target uid32]`.
+5. Once all are ready it patrols at ~1 Hz; paused during OTA/calibration.
 
-该方案与上电顺序无关，对 OTA 软重启鲁棒。已硬件验证 1–6 号干净枚举。
+> **Enumeration quiesce before calibration**: when calibration is triggered, the BLE/UART task first sets the `enum_manager` hold-off flag so the main-loop task stops emitting POLL/OFFER/ASSIGN, then delays to drain in-flight enum frames, then broadcasts CALIBRATE — avoiding a high-priority ASSIGN frame bumping the single calibration frame (see §16).
 
----
-
-## 22. OTA 桥接（主控侧）
-
-主机经 UART 走 **XMODEM-1K**，主控桥接为从机引导器的 CAN 帧（`0x7DD`下行 / `0x7DE`上行，`ota.c`）：
-
-1. 主机发 `OTA,node,size,crc32hex`。
-2. 主控经 `CONFIG 0xB0` 重启目标进引导器，等 **PING(0xA4)→PONG(0x52)**。
-3. **START(0xA0)**：通告大小、擦除区域 → 等 ACK。
-4. XMODEM 接收循环：每收一个 1K 包，拆成 6 字节/帧的 **DATA(0xA1)** 经 CAN 转发，停等重传。
-5. **END(0xA2)**：CRC32 校验。**GO(0xA3)**：跳转运行。
-6. XMODEM 期间**只经 BLE 报进度**（UART 打印会污染二进制流）；`ota_is_active()` 暂停主循环与诊断任务以保护 CAN RX 队列。
-
-`OTABL`（`CONFIG 0xB2`）变体：app 自身接收并写引导区（**掉电变砖风险，仅 SWD 可恢复，尚未硬件验证**）。
+The scheme is independent of power-on order and robust to OTA soft restarts. Hardware-validated: clean 1–6 enumeration.
 
 ---
 
-## 23. 本地 UI
+## 20. OTA bridge (master side)
 
-**状态灯**（板载单颗 WS2816C @ IO0，SPI 后端）：红=错误(10 tick)、绿=CAN 活动(3 tick)、蓝=收令(5 tick)、闪烁=标定中(~2 Hz)。
+The host runs **XMODEM-1K** over UART; the master bridges it to the slave bootloader's CAN frames (`0x7DD` downstream / `0x7DE` upstream, `ota.c`):
 
-**灯带**（2 条 WS2812，6 灯/条，RMT 后端）：Strip0(IO4) 由 BUT1 切换、Strip1(IO5) 由 BUT2 切换；模式循环 OFF→SOLID→BLINK→BREATHE→RAINBOW。
+1. Host sends `OTA,node,size,crc32hex`.
+2. The master reboots the target into the bootloader (`CONFIG 0xB0`) and waits for **PING(0xA4)→PONG(0x52)**.
+3. **START(0xA0)**: announce size, erase the region → wait for ACK.
+4. XMODEM receive loop: for each 1K packet received, split it into 6-byte **DATA(0xA1)** frames and forward over CAN, stop-and-wait with retransmit.
+5. **END(0xA2)**: CRC32 check. **GO(0xA3)**: jump to run.
+6. During XMODEM, progress is reported over **BLE only** (UART prints would corrupt the binary stream); `ota_is_active()` pauses the main loop and the diagnostics task to protect the CAN RX queue.
 
-**按键**（低有效上拉）：BUT1(IO3) 切 Strip0、BUT2(IO10) 切 Strip1、BOOT(IO9) **长按 1.5 s → 触发全总线标定**（IO9 是 C3 的 strapping/BOOT 脚，复位时须为高，之后可作普通输入）。
-
----
-
-## 24. 构建与烧录（ESP32）
-
-```bash
-cd ble_esp32
-idf.py set-target esp32c3        # 首次
-idf.py build
-idf.py flash monitor
-```
-
-依赖 `espressif/led_strip ^3.0.0`（`idf_component.yml`），使用 ESP-IDF 6.0 默认分区表（仓库内无自定义 .csv）。
-
-> **下载模式（CH340，无自动复位）**：板上 CH340 仅 TX/RX/GND，刷写前须**手动进下载模式**：按住 **BOOT(IO9)** → 点按 **RST** → 松开 BOOT。普通复位后串口观测正常。
-> **460800 卡死**：macOS WCH 驱动在 460800 esptool 刷写后会 0 字节读，需 USB 重插；**用 115200 刷**。台面上可能有两个 CH340 口，选新出现的那个。
+The `OTABL` (`CONFIG 0xB2`) variant: the app itself receives and writes the boot region (**brick risk on power loss, SWD-recoverable only, not yet hardware-validated**). See §11 for the architecture and the README for the operator runbook.
 
 ---
 
-## 25. 测试（ESP32 相关）
+## 21. Local UI
 
-- 纯逻辑单测（无硬件）：`tests/host/` 下含 `enum_logic` 等 C 单测（如 `test_enum_logic` 41/41）。
-- HIL：`tests/integration/` 含 `hil_motor`/`hil_master` 主控/从机联合脚本；`tests/python/ble_test.py` 为 BLE CLI 工具。
-- Web/iOS：`tests/web/`、`tests/ios/`（SwiftUI BLE app），与 NUS 设备 `"VeryFun BLE"` 对接。
+**Status LED** (single on-board WS2816C @ IO0, SPI backend): red=error (10 ticks), green=CAN activity (3 ticks), blue=command received (5 ticks), blinking=calibrating (~2 Hz).
 
----
+**Strips** (2× WS2812, 6 LEDs each, RMT backend): Strip0(IO4) toggled by BUT1, Strip1(IO5) toggled by BUT2; mode cycle OFF→SOLID→BLINK→BREATHE→RAINBOW.
 
-## 26. 系统交接与上电自检
-
-> 本节由原 `交接规格书.md` 合并而来，并逐项与当前代码核对；原文中已过时的描述（固定 `MY_MOTOR_ID=1`、需手动改 ID、ESP32-S3 从机参考、主控旧引脚 GPIO4/5+MT6701）已剔除。
-
-### 26.1 上电自检流程
-
-1. **硬件检查**：CANH/CANL 接线、两端 120 Ω 终端电阻、各板共地、电机电源、MT6701 磁铁位置与气隙。
-2. **节点枚举**：上电后各 APM32 由 ESP32 主控驱动枚举，自动获得 1–6 号 ID（**无需手动改 ID**）；未分配（UNSET）节点不响应电机指令。机制见 [§6](#6-节点-id-枚举主控驱动) / [§21](#21-节点-id-枚举主控侧)。
-3. **连接主控**：浏览器打开 `tests/web/web_ble_test.html`，连接 BLE 设备 `VeryFun BLE`。
-4. **查询**：发 `{"action":"query"}`，确认网关（`id:0`）与各从机（`id:1–6`）都有 JSON 反馈。
-5. **标定**：首次使用或无有效标定时先标定（主机 `CALIB` / `{"action":"calibrate"}`，或长按主控 BOOT 键 1.5 s 触发全总线标定）。观察各节点上报 forward/reverse 限位事件与 `calibrated` 结果。**标定是开环驱动到机械硬限位，首次必须人工看护，异常随时急停。**
-6. **联动**：发全 `50%` 高度，确认队列 `queue_start → arrived → queue_complete`。
-7. **极限留白**：测 `0%` / `100%`，确认软件留白不会撞机械极限（操作窗口 1.5°–71.5°）。
-8. **急停**：运动中点急停，确认电机停止并上报 `estop_triggered`。
-9. **持久化**：改 `CFG` 后重启网关，确认主控 NVS 配置持久化；标定后给从机断电重启，确认从机从 Flash 重新加载标定映射（`calib_ok` 仍为 1）。
-
-### 26.2 交接备注（已与代码核对）
-
-- **对外接口是高度值 `0–254`（`-1`=忽略该电机），不是角度**。相邻限幅比较的也是高度值。角度↔高度由主控 `height_map` 正弦映射（操作窗口 1.5°–71.5°）。旧文档里的"角度命令"描述不再适用。
-- **当前为顺序队列**：同一时间只启动一个电机（电机间隔 `motor_start_delay`，默认 800 ms），不是 6 电机并行。如需并行动作，必须重新评估电源峰值与机械干涉。
-- **APM32 Flash 只持久化标定映射**（`raw_at_min_deg`/`raw_at_max_deg`/`mapped_min_deg`/`mapped_max_deg` + CRC32，见 [§10.2](#102-标定存储)）。`min_pwm`/`timeout_s`/`report_s` **不存 APM32 Flash**——每次上电由主控经 CONFIG 帧下发；主控侧用 NVS（`config_mgr`）持久化这些参数。
-- **节点 ID 不再固定、不存 Flash**：每次上电由主控驱动枚举（[§6](#6-节点-id-枚举主控驱动)）。`MY_MOTOR_ID=1` 仅作引导器在 app 从未运行时的回退值。
-- **CAN 字节序混用**（`can_service.c`）：控制/配置帧与常规反馈帧里的位置、速度、PWM 为**大端**；标定限位（`0xA7`）/结果（`0xA6`）事件里的原始角（int32 ×100）与跨度（uint16 ×100）为**小端**。改协议时主控、从机、测试三处都要同步。
-- **首次上电且 Flash 无有效标定时会自动开机标定**（`main.c` 的 `needBootCalib` 分支）。
+**Buttons** (active-low pull-up): BUT1(IO3) toggles Strip0, BUT2(IO10) toggles Strip1, BOOT(IO9) **long-press 1.5 s → trigger a whole-bus calibration** (IO9 is the C3 strapping/BOOT pin — must be high at reset, then usable as a normal input).
 
 ---
 
-## 27. 参考宏速查（跨两部分）
+## 22. System handover & power-on self-check
+
+> This section was merged from the former `交接规格书.md` (handover spec) and verified line-by-line against the current code; outdated descriptions in the original (fixed `MY_MOTOR_ID=1`, manual id changes, ESP32-S3 slave reference, old master pins GPIO4/5+MT6701) have been removed.
+
+### 22.1 Power-on self-check procedure
+
+1. **Hardware check**: CANH/CANL wiring, 120 Ω terminators at both ends, common ground across boards, motor power, MT6701 magnet position and air gap.
+2. **Node enumeration**: after power-on each APM32 is enumerated by the ESP32 master and automatically gets an id 1–6 (**no manual id change needed**); UNSET nodes do not respond to motor commands. Mechanism: §6 / §19.
+3. **Connect the master**: open `tests/web/web_ble_test.html` in a browser, connect to BLE device `VeryFun BLE`.
+4. **Query**: send `{"action":"query"}`, confirm the gateway (`id:0`) and each slave (`id:1–6`) return JSON feedback.
+5. **Calibrate**: on first use or with no valid calibration, calibrate first (host `CALIB` / `{"action":"calibrate"}`, or long-press the master BOOT key 1.5 s to trigger a whole-bus calibration). Watch each node report forward/reverse limit events and a `calibrated` result. **Calibration is an open-loop drive into the mechanical hard stops — the first run must be supervised, e-stop ready.**
+6. **Coordinated move**: send all motors to `50%` height, confirm the queue `queue_start → arrived → queue_complete`.
+7. **End-stop margins**: test `0%` / `100%`, confirm the software margin does not hit the mechanical limit (operating window 1.5°–71.5°).
+8. **E-stop**: hit e-stop mid-motion, confirm the motor stops and reports `estop_triggered`.
+9. **Persistence**: change `CFG` then restart the gateway, confirm the master NVS config persists; calibrate then power-cycle a slave, confirm it reloads its calibration map from Flash (`calib_ok` still 1).
+
+### 22.2 Handover notes (verified against code)
+
+- **The external interface is a height value `0–254` (`-1`=ignore that motor), not an angle.** Adjacent-difference limiting compares heights too. Angle ↔ height is the master's `height_map` sine mapping (operating window 1.5°–71.5°). The old "angle command" description no longer applies.
+- **Currently a sequential queue**: only one motor starts at a time (inter-motor gap `motor_start_delay`, default 800 ms), not 6 in parallel. Parallel motion would require re-evaluating power peak and mechanical interference.
+- **APM32 Flash persists only the calibration map** (`raw_at_min_deg`/`raw_at_max_deg`/`mapped_min_deg`/`mapped_max_deg` + CRC32, see §10.2). `min_pwm`/`timeout_s`/`report_s` are **not** stored in APM32 Flash — they are pushed by the master via CONFIG frames on every power-on; the master persists them in NVS (`config_mgr`).
+- **Node id is no longer fixed or stored in Flash**: it is master-enumerated on every power-on (§6). `MY_MOTOR_ID=1` is only the bootloader's fallback when the app never ran.
+- **Mixed CAN endianness** (`can_service.c`): position, speed, and PWM in control/config frames and in regular feedback frames are **big-endian**; the raw angle (int32 ×100) and span (uint16 ×100) in the calibration limit (`0xA7`) / result (`0xA6`) events are **little-endian**. When changing the protocol, sync master, slave, and tests.
+- **First power-on with no valid calibration auto-calibrates at boot** (`main.c` `needBootCalib` branch).
+
+---
+
+## 23. Macro quick-reference (both parts)
 
 ```c
-/* ---- CAN ID（两侧一致）---- */
-MASTER_CAN_ID           0x000   /* 主控→总线：电机指令 */
-/* 0x001-0x006  从机反馈   0x100+id  从机事件 */
+/* ---- CAN IDs (consistent on both sides) ---- */
+MASTER_CAN_ID           0x000   /* master→bus: motor commands */
+/* 0x001-0x006  slave feedback   0x100+id  slave events */
 CAN_STD_ID_ENUM_OFFER   0x7E0   CAN_STD_ID_ENUM_ACK    0x7E1
 CAN_STD_ID_ENUM_ASSIGN  0x7E2   CAN_STD_ID_ENUM_POLL   0x7E3
 OTA_CAN_ID_REQ          0x7DD   OTA_CAN_ID_RESP        0x7DE
 
-/* ---- 基本模式 / 命令字 ---- */
+/* ---- base modes / command bytes ---- */
 CAN_CMD_QUERY 0x00  CAN_CMD_CONTROL 0x01  CAN_CMD_CONFIG 0x02  CAN_CMD_ESTOP 0x03
-/* 主控运动帧命令字 data[0]=0x05 */
+/* master motion-frame command byte data[0]=0x05 */
 CAN_CONFIG_CMD_CALIBRATE 0xA5  CAN_EVENT_CMD_CALIBRATION_RESULT 0xA6
 CAN_EVENT_CMD_CALIBRATION_LIMIT 0xA7
 CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0  CAN_CONFIG_CMD_UPDATE_BOOTLOADER 0xB2
 
-/* ---- OTA 操作码 ---- */
+/* ---- OTA opcodes ---- */
 OP:  START 0xA0  DATA 0xA1  END 0xA2  GO 0xA3  PING 0xA4
 ST:  ACK 0x50  NAK 0x51  PONG 0x52  DONE 0x53
 
-/* ---- APM32 地址 ---- */
+/* ---- APM32 addresses ---- */
 UID  0x1FFFF7E8 / 0x1FFFF7EC / 0x1FFFF7F0
 OTA_APP_BASE 0x08004000   OTA_CALIB_BASE 0x0801FC00   OTA_BKP_MAGIC 0xB007
 
-/* ---- ESP32 BLE / 引脚 ---- */
-设备名 "VeryFun BLE"   服务 0xFFE0   TX 0xFFE1(Notify)   RX 0xFFE2(Write)
+/* ---- ESP32 BLE / pins ---- */
+device name "VeryFun BLE"   service 0xFFE0   TX 0xFFE1(Notify)   RX 0xFFE2(Write)
 CAN TX=IO7 RX=IO6   UART0 115200   LED=IO0   STRIP IO4/IO5   BUT IO3/IO10/BOOT IO9
 ```
 
 ---
 
-*本文档由代码（`c9309fe`）逐项核对生成。如代码与本文不一致，以源文件为准：APM32 侧 `motor_control_apm32/app/Include/app_config.h`、`board_config.h`、`common/ota_layout.h`；ESP32 侧 `ble_esp32/main/config/{app_config.h,board_config.h}`、`main/app/gateway.c`、`main/hal/hal_*_esp32.c`。*
+## Appendix A · Document version history
+
+> **Versioning convention**: the document version is independent of the firmware/hardware versions. Each revision records three baselines — **document version**, **code baseline** (git short hash), and **companion hardware-spec version** — for traceability. Revisions update both the header block and the table below. When firmware source disagrees with this document, the source wins (see footer).
+
+| Doc version | Date | Code baseline | Companion HW spec | Main changes |
+|------|------|----------|----------------|----------|
+| **v1.3** | 2026-06-17 | `d0dccff` | APM32 `HW_Spec_V1.2`, ESP32-C3 `BT_Controller_HW_Spec_V1.0` | Consolidated all standalone docs into this single reference and translated the whole document to **English**. Merged the OTA-over-CAN architecture (former `FIRMWARE_OVER_CAN.md`) into §11 and the full host reporting protocol (former `HOST_REPORTING_PROTOCOL.md`, reconciled to the current height-based interface) into §18. Moved all environment-setup, build, flash, OTA-operator, and test instructions to `README.md`; removed the build/flash/test chapters from this spec. Deleted the five standalone docs (DEV_ENV, TESTING, FIRMWARE_OVER_CAN, FLASHING_ALL_BOARDS_OVER_CAN, HOST_REPORTING_PROTOCOL). |
+| **v1.2** | 2026-06-17 | `d0dccff` | APM32 `HW_Spec_V1.2`, ESP32-C3 `BT_Controller_HW_Spec_V1.0` | Corrected the repo-wide hardware-spec version reference **V1.4 → V1.2** (the repo archives V1.2, there is no V1.4 file; the spec's internal label is V1.2 / 2026-05-27, and its overcurrent 1.0 A / stall 0.8 A·500 ms match the firmware). Synced `README.md`, `app_config.h`, `main.c` comments. Added this version-history appendix. Synced the in-repo twin to v1.2 and renamed it `docs/技术文档.md` → `docs/esp32c3-apm32f103_firmware_specs.md`. |
+| **v1.1** | 2026-06-16 | `d0dccff` | V1.2 / V1.0 | Startup **kick pulse** (6000 PWM / 30 ms); stall detection changed from a per-cycle speed gate to **net-progress accumulation** (300/450 cycles, `STALL_PROGRESS_DEG`); current protection changed to **centi-degree net progress** + a per-command **re-trigger grace** (`STALL_RECOVERY_GRACE_MS`), skipped during startup; calibration **direction anchoring**; added the host `ONESHOT` debug command; **enumeration quiesce** before a calibration broadcast; test tree moved to `tests/integration/`, added `hil_system` (L3/L4) and `test_stall_recovery`. |
+| **v1.0** | 2026-06-08 | `c9309fe` | (comment mislabeled V1.4, actually V1.2) | Initial combined two-MCU firmware technical reference, covering the APM32 slave and ESP32-C3 master, CAN protocol, calibration, OTA, local UI, and the handover self-check. |
+
+> **Companion hardware baseline (at v1.2+)**: APM32 motor-control board PCBA `APM32_DRV8876_V1.2` (spec `APM32_Motor_Controller_HW_Spec_V1.2`, 2026-05-27, archived under `hardware/motor-control-apm32/`); ESP32-C3 master board spec `BT_Controller_HW_Spec_V1.0` (archived under `hardware/esp32-c3-mini/`). Hardware-spec change logs: each `hardware/*/changes/CHANGELOG.md`.
+
+---
+
+*This document was generated by cross-checking against code (`d0dccff`). When the code and this document disagree, the source files win: APM32 side `motor_control_apm32/app/Include/app_config.h`, `board_config.h`, `common/ota_layout.h`, `app/Source/{motor_controller.c,control_protection.c,main.c}`; ESP32 side `ble_esp32/main/config/{app_config.h,board_config.h}`, `main/app/gateway.c`, `main/hal/hal_*_esp32.c`. Setup, build, flash, OTA operation, and testing: see [`../README.md`](../README.md).*

@@ -122,7 +122,7 @@
 #define MOTOR_FAULT_SENSOR 3U
 #define MOTOR_FAULT_OVERCURRENT 4U
 
-/* Current-based protection thresholds (hardware spec V1.4).
+/* Current-based protection thresholds (hardware spec V1.2).
  * HARDWARE FINDING (2026-06): on this worm motor the running/accelerating
  * current (peaks <0.8 A) overlaps the stall current (~0.7-0.8 A), so there is
  * no threshold that trips on a true stall yet stays clear of normal motion:
