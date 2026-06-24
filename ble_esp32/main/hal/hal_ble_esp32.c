@@ -37,6 +37,7 @@ static const char *TAG = "HAL_BLE";
 #define BLE_SVC_UART_UUID16                    0xFFE0
 #define BLE_SVC_UART_CHR_TX_UUID16             0xFFE1
 #define BLE_SVC_UART_CHR_RX_UUID16             0xFFE2
+#define BLE_SVC_UART_CHR_OTA_UUID16            0xFFE3   /* OTA data (write-no-response) */
 /* Advertised BLE name. Must match what host tools / the product app scan for
  * (web/iOS apps and ble_test.py filter on the "VeryFun" prefix; see
  * CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="VeryFun BLE"). A mismatch here makes the
@@ -50,6 +51,7 @@ static uint16_t g_ble_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static hal_ble_state_t g_ble_state = HAL_BLE_DISCONNECTED;
 static hal_ble_rx_callback_t g_rx_callback = NULL;
 static uint16_t g_ble_tx_chr_val_handle = 0;
+static uint16_t g_ble_ota_data_val_handle = 0;
 static SemaphoreHandle_t g_ble_mutex = NULL;
 static uint8_t g_ble_own_addr_type = BLE_OWN_ADDR_PUBLIC;
 static uint8_t g_ble_own_addr[6] = {0};
@@ -78,6 +80,28 @@ static uint32_t g_ble_tx_fail          = 0;
 static void ble_start_advertising(void);
 static void ble_request_advertising_restart(void);
 
+#include "ble_ota.h"
+
+/**
+ * @brief OTA data characteristic write handler (0xFFE3).
+ * Called by NimBLE when host writes to the OTA data characteristic.
+ * Forwards the raw binary chunk to ble_ota_on_data_write().
+ */
+static int ble_svc_ota_data_write(uint16_t conn_handle, uint16_t attr_handle,
+                                   struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+    if (len == 0) return 0;
+
+    uint8_t *data = malloc(len);
+    if (!data) return BLE_ATT_ERR_UNLIKELY;
+
+    os_mbuf_copydata(ctxt->om, 0, len, data);
+    ble_ota_on_data_write(data, len);
+    free(data);
+    return 0;
+}
+
 static int ble_svc_uart_chr_access(uint16_t conn_handle, uint16_t attr_handle,
                                     struct ble_gatt_access_ctxt *ctxt, void *arg);
 
@@ -96,6 +120,12 @@ static const struct ble_gatt_svc_def g_ble_gatt_svcs[] = {
                 .uuid = BLE_UUID16_DECLARE(BLE_SVC_UART_CHR_RX_UUID16),
                 .access_cb = ble_svc_uart_chr_access,
                 .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+            },
+            {
+                .uuid = BLE_UUID16_DECLARE(BLE_SVC_UART_CHR_OTA_UUID16),
+                .access_cb = ble_svc_ota_data_write,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+                .val_handle = &g_ble_ota_data_val_handle,
             },
             { 0, }
         },

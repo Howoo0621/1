@@ -9,6 +9,7 @@
 #include "ble_message.h"
 #include "ota.h"
 #include "enum_manager.h"
+#include "esp_app_desc.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -1015,6 +1016,13 @@ void gateway_process_line(const char *line)
         return;
     }
     if (ota_try_handle_command(line)) {
+        return;
+    }
+
+    if (strncmp(line, "VERSION", 7) == 0) {
+        const esp_app_desc_t *app_desc = esp_app_get_description();
+        ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"version\", \"fw\":\"%s\"}\n",
+                        app_desc->version);
         return;
     }
 

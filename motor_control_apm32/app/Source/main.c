@@ -668,6 +668,12 @@ static void DebugPrintMt6701Raw(void)
 {
     uint16_t rawCount = 0U;
     uint8_t ok;
+    uint8_t idle;
+    uint8_t ack;
+    uint8_t hi = 0U;
+    uint8_t lo = 0U;
+    uint8_t hiOk;
+    uint8_t loOk;
 
     ok = Mt6701ReadAngleRaw(&rawCount);
     if (ok != 0U)
@@ -688,6 +694,32 @@ static void DebugPrintMt6701Raw(void)
         DebugUartSendUint(Mt6701GetErrorCount());
         DebugUartSendLineEnd();
     }
+
+    // idle = Mt6701DebugIdleLines();
+    // ack = Mt6701DebugProbeAddr(BOARD_MT6701_I2C_ADDR);
+    // hiOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_H, &hi);
+    // loOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_L, &lo);
+
+    // DebugUartSendString("I2C2 diag sda=");
+    // DebugUartSendUint((idle & 0x01U) ? 1U : 0U);
+    // DebugUartSendString(" scl=");
+    // DebugUartSendUint((idle & 0x02U) ? 1U : 0U);
+    // DebugUartSendString(" addr_ack=");
+    // DebugUartSendUint(ack);
+    // DebugUartSendString(" regH_ok=");
+    // DebugUartSendUint(hiOk);
+    // DebugUartSendString(" regH=");
+    // DebugUartSendHex8(hi);
+    // DebugUartSendString(" regL_ok=");
+    // DebugUartSendUint(loOk);
+    // DebugUartSendString(" regL=");
+    // DebugUartSendHex8(lo);
+    // if ((hiOk != 0U) && (loOk != 0U))
+    // {
+    //     DebugUartSendString(" raw14=");
+    //     DebugUartSendUint((uint16_t)(((uint16_t)hi << 6) | (lo >> 2)));
+    // }
+    // DebugUartSendLineEnd();
 }
 
 static void RunControlLoop(void)
@@ -839,7 +871,7 @@ static void Mt6701DiagLoop(void)
     uint8_t count;
     uint8_t a;
 
-    DebugUartSendString("=== MT6701 DIAG (motor+CAN disabled) PB10=SDA PB11=SCL addr=0x06 ===");
+    DebugUartSendString("=== MT6701 DIAG (motor+CAN disabled) PB11=SDA PB10=SCL addr=0x06 ===");
     DebugUartSendLineEnd();
 
     /* One-time bus health + I2C address scan. */

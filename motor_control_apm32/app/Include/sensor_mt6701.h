@@ -19,8 +19,8 @@ uint16_t Mt6701GetLastRawCount(void);
 
 /* ---- Bring-up diagnostics (used by the MT6701_DIAG build) ---- */
 
-/* Release SDA and SCL and sample their idle levels. bit0 = SDA (PB10),
- * bit1 = SCL (PB11). A healthy bus with pull-ups reads both = 1. */
+/* Sample the hardware I2C idle levels. bit0 = SDA (PB11), bit1 = SCL (PB10).
+ * A healthy bus with pull-ups reads both = 1. */
 uint8_t Mt6701DebugIdleLines(void);
 
 /* 7-bit I2C address probe: START, write (addr7<<1)|W, sample the ACK, STOP.

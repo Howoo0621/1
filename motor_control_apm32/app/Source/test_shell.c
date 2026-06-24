@@ -30,12 +30,14 @@
 #include "test_shell.h"
 #include "app_config.h"
 #include "adc_service.h"
+#include "board_config.h"
 #include "can_service.h"
 #include "motor_controller.h"
 #include "control_protection.h"
 #include "sensor_mt6701.h"
 #include "system_state.h"
 #include "node_id.h"
+#include "apm32f10x_gpio.h"
 #include "apm32f10x_usart.h"
 
 #include <stdint.h>
@@ -47,6 +49,8 @@
 static motor_ctrl_t *s_motor = NULL;
 static char         s_line[TS_LINE_MAX];
 static uint8_t      s_line_len = 0U;
+static uint16_t     s_gpio_pulse_ms = 0U;
+static uint16_t     s_gpio_pulse_pin = 0U;
 
 /* Interrupt-driven RX ring buffer. The control loop calls TestShellPoll() only
  * once per ~10 ms tick, far slower than USART1's single-byte RX register can be
@@ -330,11 +334,42 @@ static void cmd_can_cfg(char *args)
     ts_ok("CAN_CFG dispatched");
 }
 
+static void cmd_gpio_high(uint16_t pin, const char *name)
+{
+    GPIO_Config_T gpio;
+
+    GPIO_ConfigStructInit(&gpio);
+    gpio.pin   = pin;
+    gpio.mode  = GPIO_MODE_OUT_PP;
+    gpio.speed = GPIO_SPEED_50MHz;
+    GPIO_Config(GPIOB, &gpio);
+    GPIO_SetBit(GPIOB, pin);
+
+    ts_ok(name);
+}
+
+static void cmd_gpio_pulse_low(uint16_t pin, const char *name)
+{
+    GPIO_Config_T gpio;
+
+    GPIO_ConfigStructInit(&gpio);
+    gpio.pin   = pin;
+    gpio.mode  = GPIO_MODE_OUT_PP;
+    gpio.speed = GPIO_SPEED_50MHz;
+    GPIO_Config(GPIOB, &gpio);
+    GPIO_ResetBit(GPIOB, pin);
+
+    s_gpio_pulse_pin = pin;
+    s_gpio_pulse_ms = 1000U;
+
+    ts_ok(name);
+}
+
 static void cmd_help(void)
 {
     ts_reply_begin();
     ts_puts("commands: PING STATUS MOVE MOVE_SPEED STOP CALIB FAULT_CLR "
-            "CAN_QUERY CAN_ESTOP CAN_CTRL CAN_CFG HELP");
+            "CAN_QUERY CAN_ESTOP CAN_CTRL CAN_CFG HIGHT1 HIGHT2 HIGHT3 HELP");
     ts_reply_end();
 }
 
@@ -361,6 +396,9 @@ static void dispatch(char *line)
     else if (strcmp(verb, "CAN_ESTOP")  == 0) { cmd_can_estop(); }
     else if (strcmp(verb, "CAN_CTRL")   == 0) { cmd_can_ctrl(p); }
     else if (strcmp(verb, "CAN_CFG")    == 0) { cmd_can_cfg(p); }
+    else if (strcmp(verb, "HIGHT1")     == 0) { cmd_gpio_high(BOARD_PWM_PH_PIN, "PB0 high"); }
+    else if (strcmp(verb, "HIGHT2")     == 0) { cmd_gpio_high(BOARD_PWM_EN_PIN, "PB1 high"); }
+    else if (strcmp(verb, "HIGHT3")     == 0) { cmd_gpio_pulse_low(BOARD_LED_PIN, "PB2 low 1s"); }
     else                                       { ts_err("unknown verb"); }
 }
 
@@ -381,6 +419,20 @@ void TestShellInit(motor_ctrl_t *motor)
 
 void TestShellPoll(void)
 {
+    if (s_gpio_pulse_ms > 0U)
+    {
+        if (s_gpio_pulse_ms > CONTROL_LOOP_MS)
+        {
+            s_gpio_pulse_ms = (uint16_t)(s_gpio_pulse_ms - CONTROL_LOOP_MS);
+        }
+        else
+        {
+            GPIO_SetBit(GPIOB, s_gpio_pulse_pin);
+            s_gpio_pulse_ms = 0U;
+            s_gpio_pulse_pin = 0U;
+        }
+    }
+
     /* Drain whatever bytes the RX ISR has queued. Non-blocking. */
     while (s_rx_tail != s_rx_head)
     {
