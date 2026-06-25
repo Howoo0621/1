@@ -125,24 +125,54 @@ struct MemorySlot: Identifiable, Codable, Equatable {
     }
 }
 
+/// Real mechanical angle ⇄ wire-height conversion.
+///
+/// The user commands a real mechanical angle in the post-calibration operating
+/// range [opMinDeg, opMaxDeg]; the 0–254 "height" is only the on-the-wire
+/// encoding the gateway expects (it converts height→angle itself before
+/// driving each node over CAN). The sine map here mirrors the firmware exactly
+/// (ble_esp32/main/app/height_map.c). Because self-calibration maps every
+/// node's individual raw sensor travel onto this same angle range, a commanded
+/// angle means the same mechanical posture on all motors regardless of their
+/// individual raw calibration spans.
 enum HeightMap {
-    static let maxValue = 254
-    static let angleMaxDeg: Double = 75
-    
+    static let maxValue = 254              // HEIGHT_CMD_MAX
+    /// ANGLE_OP_MIN_DEG = ANGLE_CALIB_MIN(0°) + 1.5° reverse limit margin.
+    static let opMinDeg: Double = 1.5
+    /// ANGLE_OP_MAX_DEG = ANGLE_CALIB_MAX(75°) − 3.5° forward limit margin.
+    static let opMaxDeg: Double = 71.5
+
+    private static let sinMin = sin(opMinDeg * .pi / 180)
+    private static let sinMax = sin(opMaxDeg * .pi / 180)
+
+    static func clampAngle(_ deg: Double) -> Double { min(opMaxDeg, max(opMinDeg, deg)) }
+
+    /// Real mechanical angle (deg) → wire height [0, 254].
     static func fromAngle(_ deg: Double) -> Int {
-        let clamped = min(angleMaxDeg, max(0, deg))
-        let sinMax = sin(angleMaxDeg * .pi / 180)
-        guard sinMax > 0 else { return 0 }
-        let ratio = sin(clamped * .pi / 180) / sinMax
+        let span = sinMax - sinMin
+        guard span > 0 else { return 0 }
+        let ratio = (sin(clampAngle(deg) * .pi / 180) - sinMin) / span
         return Int((Double(maxValue) * min(1, max(0, ratio))).rounded())
     }
-    
+
+    /// Wire height [0, 254] → real mechanical angle (deg).
+    static func toAngle(_ height: Int) -> Double {
+        let h = min(maxValue, max(0, height))
+        if h == 0 { return opMinDeg }
+        if h == maxValue { return opMaxDeg }
+        let sinVal = sinMin + Double(h) / Double(maxValue) * (sinMax - sinMin)
+        return asin(min(sinMax, sinVal)) * 180 / .pi
+    }
+
+    /// Format a real angle for display, e.g. "42.5°".
+    static func displayAngle(_ deg: Double) -> String { String(format: "%.1f°", deg) }
+
+    /// Display a reported wire height as a real mechanical angle.
     static func displayText(_ height: Int) -> String {
         guard height >= 0 else { return "--" }
-        let pct = Double(height) / Double(maxValue) * 100.0
-        return String(format: "%.1f%% (%d)", pct, height)
+        return displayAngle(toAngle(height))
     }
-    
+
     static func extractHeight(from json: [String: Any]) -> Int? {
         if let h = json["height"] as? Int { return h }
         if let h = json["height"] as? Double { return Int(h.rounded()) }
@@ -156,19 +186,17 @@ enum HeightMap {
         if let angle = json["angle"] as? Double { return fromAngle(angle) }
         return nil
     }
-    
+
     static func normalizeStored(_ values: [Double]) -> [Double] {
+        // Legacy memory slots once stored raw angles; modern slots store wire
+        // heights. If every positive value falls within the angle range, treat
+        // them as the old angle format and convert to heights.
         let positives = values.filter { $0 >= 0 }
-        guard let maxV = positives.max(), maxV <= angleMaxDeg else { return values }
+        guard let maxV = positives.max(), maxV <= opMaxDeg else { return values }
         return values.map { $0 < 0 ? $0 : Double(fromAngle($0)) }
     }
 }
 
-enum LoopMode: String {
-    case idle
-    case singleAxis
-    case memory
-}
 
 // MARK: - 蓝牙管理逻辑
 @MainActor final class BLE: NSObject, ObservableObject {
@@ -333,7 +361,7 @@ enum LoopMode: String {
     }
 
     @Published var dispatchStatus = ""
-    private var superviseTask: Task<Void, Never>?
+    private var superviseTask: Task<Bool, Never>?
     private var superviseTargets: [Int: Int] = [:]
     private var superviseAttempts: [Int: Int] = [:]
     private var lastHeights: [Int: Int] = [:]
@@ -348,16 +376,35 @@ enum LoopMode: String {
             alarm("未连接", "请先连接设备", true)
             return
         }
+        startSupervisedDispatch(heights: heights, limit: limit)
+    }
+
+    /// 启动一次受监督的下发并返回可等待的任务（存入 superviseTask，以便急停/
+    /// 断开时 cancelSupervision 能打断它）。按需 await 其结果。
+    @discardableResult
+    private func startSupervisedDispatch(heights: [Double], limit: String) -> Task<Bool, Never> {
         superviseTask?.cancel()
         superviseTargets = Dictionary(uniqueKeysWithValues: (1...6).map { ($0, Int(heights[$0 - 1])) })
         superviseAttempts = [:]
         queueStarted = false
         queueFinished = false
         dispatchStatus = "已下发，等待全部电机到位…"
-        move(heights: heights, ts: ts, limit: limit)
-        superviseTask = Task { [weak self] in
-            await self?.superviseDispatch(limit: limit)
+        move(heights: heights, ts: "", limit: limit)
+        let task = Task { [weak self] in
+            await self?.superviseDispatch(limit: limit) ?? false
         }
+        superviseTask = task
+        return task
+    }
+
+    /// 下发并等待全部电机到位，返回是否全部到位。供循环测试串行调用：
+    /// 调用者 await 本方法即可在电机执行完成后再进入下一步。
+    func dispatchAndWait(heights: [Double], limit: String) async -> Bool {
+        guard connected else {
+            alarm("未连接", "请先连接设备", true)
+            return false
+        }
+        return await startSupervisedDispatch(heights: heights, limit: limit).value
     }
 
     func cancelSupervision(_ reason: String = "") {
@@ -376,7 +423,7 @@ enum LoopMode: String {
         }.sorted()
     }
 
-    private func superviseDispatch(limit: String) async {
+    private func superviseDispatch(limit: String) async -> Bool {
         var motorsInRound = superviseTargets.count
         while !Task.isCancelled {
             // 等待当前指令队列结束（queue_complete / 指令被拒绝的 error / 超时兜底）
@@ -386,19 +433,19 @@ enum LoopMode: String {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 waited += 0.5
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled { return false }
 
             let missing = laggards()
             if missing.isEmpty {
                 dispatchStatus = "全部电机已到位"
                 log("提示", "下发运动指令完成：全部电机已到位")
-                return
+                return true
             }
             guard let m = missing.first(where: { (superviseAttempts[$0] ?? 0) < maxResendAttempts }) else {
                 let failed = missing.map { "0\($0)" }.joined(separator: ", ")
                 dispatchStatus = "节点 \(failed) 未到位（重发已达上限）"
                 alarm("运动指令未完成", "节点 \(failed) 多次重发后仍未到位，请检查供电、堵转或标定", true)
-                return
+                return false
             }
             superviseAttempts[m, default: 0] += 1
             let attempt = superviseAttempts[m] ?? 0
@@ -413,11 +460,12 @@ enum LoopMode: String {
             // 检测窗口被重置的时机，等效于人工验证有效的双击。同目标幂等，
             // 对已修复的固件无副作用。
             try? await Task.sleep(nanoseconds: 400_000_000)
-            if Task.isCancelled { return }
+            if Task.isCancelled { return false }
             moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
         }
+        return false
     }
-    
+
     private func resetCalibTrack() {
         calibTrack.removeAll()
         calibPanelRows = (1...6).map {
@@ -783,10 +831,10 @@ struct ContentView: View {
     @State private var logFilter = "全部"
     @State private var logAutoScroll = true
     
-    // 控制参数
-    @State private var heights = Array(repeating: 127.0, count: 6)
-    @State private var ts = ""
-    @State private var lim = ""
+    // 控制参数：以真实机械角度（度）下发，发送时再换算为协议高度 0~254
+    @State private var angles = Array(repeating: HeightMap.toAngle(127), count: 6)
+    // 动态限幅：相邻电机最大高度差（协议高度 0~254；默认 20 与从机一致）
+    @State private var lim = 20.0
     @State private var cfgDiff = "20.0"
     @State private var cfgDelay = "500"
     @State private var cfgPwm = "4500"
@@ -796,14 +844,12 @@ struct ContentView: View {
     @State private var rawCmd = ""
     @State private var memorySlots: [MemorySlot?] = Array(repeating: nil, count: 3)
     @State private var currentSlot: Int?
-    @State private var loopCycles = "3"
-    @State private var loopInterval = "1000"
-    @State private var singleHeight1 = 0.0
-    @State private var singleHeight2 = 254.0
+    @State private var loopCycles = 3.0   // 循环次数 1~100
+    @State private var loopSleep = 1.0    // 槽间睡眠，秒 0~30
     @State private var loopRunning = false
     @State private var loopPaused = false
     @State private var loopShouldStop = false
-    @State private var loopMode: LoopMode = .idle
+    @State private var runningSlot: Int?
     @State private var loopStatus = "未运行"
     @State private var showCalibConfirm = false
 
@@ -979,7 +1025,7 @@ struct ContentView: View {
                     .controlSize(.small)
                     .tint(Theme.signal)
             }
-            Text("实时高度与状态 + 标定记录。计数 0~16383，行程差用于角度映射。")
+            Text("实时角度与状态 + 标定记录。计数 0~16383，行程差用于角度映射。")
                 .font(.caption2)
                 .foregroundColor(Theme.mut)
             ForEach(ble.calibPanelRows) { row in
@@ -1050,18 +1096,23 @@ struct ContentView: View {
         VStack(spacing: 12) {
             DisclosureGroup {
                 VStack(spacing: 10) {
-                    Group {
-                        themedField("时间戳 (留空自动)", text: $ts)
-                        themedField("动态限幅 (可选)", text: $lim)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("动态限幅（相邻电机最大高度差）").font(.caption).foregroundColor(Theme.mut)
+                            Spacer()
+                            Text("\(Int(lim)) / 254")
+                                .font(.system(.caption, design: .monospaced)).foregroundColor(Theme.ink)
+                        }
+                        Slider(value: $lim, in: 0...254, step: 1).tint(Theme.ink)
                     }
 
-                    Text("单发：经网关队列调度　单帧：直发单条 CAN 帧到该节点（调试，不重试）")
+                    Text("按真实机械角度下发（标定后各节点 \(HeightMap.displayAngle(HeightMap.opMinDeg))~\(HeightMap.displayAngle(HeightMap.opMaxDeg)) 行程一致）")
                         .font(.caption2)
                         .foregroundColor(Theme.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     ForEach(0..<6) { i in
-                        MotorSliderRow(index: i, height: $heights[i])
+                        MotorSliderRow(index: i, angle: $angles[i])
                     }
 
                     HStack(spacing: 10) {
@@ -1077,7 +1128,7 @@ struct ContentView: View {
                                 Text("等效于长按主控板 BOOT 键：先急停，再驱动所有节点依次寻找正/反机械极限并保存行程角。请确认机构无遮挡，必要时随时急停。")
                             }
 
-                        Button("下发运动指令") { ble.dispatchAll(heights: heights, ts: ts, limit: lim) }
+                        Button("下发运动指令") { ble.dispatchAll(heights: heightsFromAngles(angles), ts: "", limit: limCmd) }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.roundedRectangle(radius: Theme.rControl))
                             .frame(maxWidth: .infinity)
@@ -1142,7 +1193,7 @@ struct ContentView: View {
     private var memorySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                microLabel("高度记忆槽")
+                microLabel("角度记忆槽")
                 Spacer()
                 ForEach(1...3, id: \.self) { slotId in
                     Button("存槽\(slotId)") { saveCurrentHeights(to: slotId) }
@@ -1161,13 +1212,20 @@ struct ContentView: View {
     }
 
     private func memorySlotRow(slotId: Int, slot: MemorySlot?) -> some View {
-        HStack(alignment: .center) {
+        let isRunning = runningSlot == slotId
+        let titleColor = isRunning ? Theme.signal : (currentSlot == slotId ? Theme.ok : Theme.ink)
+        return HStack(alignment: .center) {
             Button(action: { loadMemorySlot(slotId) }) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("记忆槽 \(slotId)")
-                        .font(.subheadline)
-                        .bold()
-                        .foregroundColor(currentSlot == slotId ? Theme.ok : Theme.ink)
+                    HStack(spacing: 6) {
+                        if isRunning {
+                            Circle().fill(Theme.signal).frame(width: 7, height: 7)
+                        }
+                        Text("记忆槽 \(slotId)")
+                            .font(.subheadline)
+                            .bold()
+                            .foregroundColor(titleColor)
+                    }
                     if let slot {
                         Text(slot.heights.enumerated().map { "M\($0.offset + 1): \(HeightMap.displayText(Int($0.element)))" }.joined(separator: "  "))
                             .font(.system(size: 11, design: .monospaced))
@@ -1195,58 +1253,57 @@ struct ContentView: View {
         }
         .padding(10)
         .background(
-            currentSlot == slotId ? Theme.ok.opacity(0.08) : Theme.card.opacity(0.6),
+            isRunning ? Theme.signal.opacity(0.12)
+                      : (currentSlot == slotId ? Theme.ok.opacity(0.08) : Theme.card.opacity(0.6)),
             in: RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous)
-                .stroke(currentSlot == slotId ? Theme.ok : Color.clear, lineWidth: 1)
+                .stroke(isRunning ? Theme.signal : (currentSlot == slotId ? Theme.ok : Color.clear),
+                        lineWidth: isRunning ? 2 : 1)
         )
+        .animation(.snappy, value: isRunning)
     }
 
     private var loopSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             microLabel("循环测试控制")
 
-            HStack(spacing: 10) {
-                themedField("循环次数", text: $loopCycles)
-                    .keyboardType(.numberPad)
-                themedField("间隔 ms", text: $loopInterval)
-                    .keyboardType(.numberPad)
+            Text("依次下发记忆槽 1→2→3（跳过空槽），每个之间停留下方睡眠时间；运行中高亮当前测试槽。")
+                .font(.caption2)
+                .foregroundColor(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("循环次数").font(.caption).foregroundColor(Theme.mut)
+                    Spacer()
+                    Text("\(Int(loopCycles)) 次").font(.system(.caption, design: .monospaced)).foregroundColor(Theme.ink)
+                }
+                Slider(value: $loopCycles, in: 1...100, step: 1).tint(Theme.ink)
             }
 
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("单轴高度1: \(HeightMap.displayText(Int(singleHeight1)))").font(.caption).foregroundColor(Theme.mut)
-                    Slider(value: $singleHeight1, in: 0...254, step: 1).tint(Theme.ink)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("槽间睡眠").font(.caption).foregroundColor(Theme.mut)
+                    Spacer()
+                    Text(String(format: "%.1f s", loopSleep)).font(.system(.caption, design: .monospaced)).foregroundColor(Theme.ink)
                 }
-                VStack(alignment: .leading) {
-                    Text("单轴高度2: \(HeightMap.displayText(Int(singleHeight2)))").font(.caption).foregroundColor(Theme.mut)
-                    Slider(value: $singleHeight2, in: 0...254, step: 1).tint(Theme.ink)
-                }
+                Slider(value: $loopSleep, in: 0...30, step: 0.5).tint(Theme.ink)
             }
 
             Text("状态：\(loopStatus)")
                 .font(.caption)
                 .foregroundColor(loopRunning ? Theme.signal : Theme.mut)
 
-            HStack {
-                Button(loopMode == .singleAxis && loopRunning ? "单轴运行中" : "单轴循环测试") {
-                    Task { await runSingleAxisLoop() }
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.ink)
-                .disabled(loopRunning)
-
-                Button(loopMode == .memory && loopRunning ? "记忆槽运行中" : "记忆槽循环测试") {
-                    Task { await runMemoryLoop() }
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.ink)
-                .disabled(loopRunning)
+            Button(loopRunning ? "记忆槽循环运行中" : "记忆槽循环测试") {
+                Task { await runMemoryLoop() }
             }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .frame(maxWidth: .infinity)
+            .tint(Theme.ink)
+            .disabled(loopRunning)
 
             HStack {
                 Button(loopPaused ? "继续" : "暂停") { pauseLoop() }
@@ -1369,11 +1426,11 @@ struct ContentView: View {
         let formatter = DateFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .medium
-        let slot = MemorySlot(id: slotId, heights: heights, timestamp: formatter.string(from: Date()), time: Date().timeIntervalSince1970)
+        let slot = MemorySlot(id: slotId, heights: heightsFromAngles(angles), timestamp: formatter.string(from: Date()), time: Date().timeIntervalSince1970)
         memorySlots[slotId - 1] = slot
         currentSlot = slotId
         persist(slot)
-        ble.log("提示", "已保存当前高度到记忆槽 \(slotId)")
+        ble.log("提示", "已保存当前角度到记忆槽 \(slotId)")
     }
 
     private func loadMemorySlot(_ slotId: Int) {
@@ -1381,9 +1438,9 @@ struct ContentView: View {
             ble.alarm("记忆槽为空", "记忆槽 \(slotId) 暂无高度数据", true)
             return
         }
-        heights = normalizedHeights(slot.heights)
+        angles = anglesFromHeights(normalizedHeights(slot.heights))
         currentSlot = slotId
-        ble.log("提示", "已加载记忆槽 \(slotId) 的高度数据")
+        ble.log("提示", "已加载记忆槽 \(slotId) 的角度数据")
     }
 
     private func clearMemorySlot(_ slotId: Int) {
@@ -1411,11 +1468,27 @@ struct ContentView: View {
         return result
     }
 
-    private func validatedLoopParams() -> (cycles: Int, intervalMs: Int)? {
-        let cycles = max(1, min(Int(loopCycles) ?? 3, 100))
-        let intervalMs = max(100, Int(loopInterval) ?? 1000)
-        loopCycles = String(cycles)
-        loopInterval = String(intervalMs)
+    /// Convert the UI's per-motor angles (deg) to the wire heights [0, 254] the
+    /// gateway expects.
+    private func heightsFromAngles(_ source: [Double]) -> [Double] {
+        source.map { Double(HeightMap.fromAngle($0)) }
+    }
+
+    /// Convert stored wire heights [0, 254] back to UI angles (deg).
+    private func anglesFromHeights(_ source: [Double]) -> [Double] {
+        var result = Array(repeating: HeightMap.toAngle(127), count: 6)
+        for index in 0..<min(6, source.count) {
+            result[index] = HeightMap.toAngle(Int(source[index].rounded()))
+        }
+        return result
+    }
+
+    /// 动态限幅滑块值（高度 0~254）转为协议字段字符串。
+    private var limCmd: String { String(Int(lim.rounded())) }
+
+    private func validatedLoopParams() -> (cycles: Int, sleepMs: Int)? {
+        let cycles = max(1, min(Int(loopCycles.rounded()), 100))
+        let sleepMs = max(0, Int((loopSleep * 1000).rounded()))
         guard ble.connected else {
             ble.alarm("未连接", "请先连接设备", true)
             return nil
@@ -1425,51 +1498,22 @@ struct ContentView: View {
             return nil
         }
         ble.cancelSupervision() // 循环测试自己掌握节奏，不能让监督重发抢队列
-        return (cycles, intervalMs)
-    }
-
-    private func runSingleAxisLoop() async {
-        guard let params = validatedLoopParams() else { return }
-        loopRunning = true
-        loopPaused = false
-        loopShouldStop = false
-        loopMode = .singleAxis
-        ble.log("提示", "启动单轴循环测试：共 \(params.cycles) 轮，间隔 \(params.intervalMs)ms")
-        defer { finishLoop(defaultStatus: loopShouldStop ? "单轴循环测试已停止" : "单轴循环测试完成") }
-
-        for cycle in 1...params.cycles {
-            if loopShouldStop { break }
-            ble.log("提示", "开始第 \(cycle) 轮单轴测试")
-            for motorId in 1...6 {
-                if loopShouldStop { break }
-                await waitIfPaused()
-                if loopShouldStop { break }
-                loopStatus = "单轴 [\(cycle)/\(params.cycles)] M\(motorId) → \(HeightMap.displayText(Int(singleHeight1)))"
-                ble.moveSingle(motorId: motorId, height: singleHeight1, ts: "", limit: lim)
-                await interruptibleSleep(milliseconds: params.intervalMs)
-
-                await waitIfPaused()
-                if loopShouldStop { break }
-                loopStatus = "单轴 [\(cycle)/\(params.cycles)] M\(motorId) → \(HeightMap.displayText(Int(singleHeight2)))"
-                ble.moveSingle(motorId: motorId, height: singleHeight2, ts: "", limit: lim)
-                await interruptibleSleep(milliseconds: params.intervalMs)
-            }
-        }
+        return (cycles, sleepMs)
     }
 
     private func runMemoryLoop() async {
         guard let params = validatedLoopParams() else { return }
-        let slots = memorySlots.compactMap { $0 }
+        // 按槽位顺序（1→2→3）依次执行，跳过空槽。
+        let slots = memorySlots.compactMap { $0 }.sorted { $0.id < $1.id }
         guard !slots.isEmpty else {
-            ble.alarm("没有可用记忆槽", "请先保存高度数据", true)
+            ble.alarm("没有可用记忆槽", "请先保存角度数据", true)
             return
         }
 
         loopRunning = true
         loopPaused = false
         loopShouldStop = false
-        loopMode = .memory
-        ble.log("提示", "启动记忆槽循环测试：共 \(params.cycles) 轮，\(slots.count) 个槽位，间隔 \(params.intervalMs)ms")
+        ble.log("提示", "启动记忆槽循环测试：共 \(params.cycles) 轮，\(slots.count) 个槽位，槽间睡眠 \(params.sleepMs)ms")
         defer { finishLoop(defaultStatus: loopShouldStop ? "记忆槽循环测试已停止" : "记忆槽循环测试完成") }
 
         for cycle in 1...params.cycles {
@@ -1479,10 +1523,22 @@ struct ContentView: View {
                 if loopShouldStop { break }
                 await waitIfPaused()
                 if loopShouldStop { break }
-                loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] 槽位\(slot.id)"
-                ble.move(heights: normalizedHeights(slot.heights), ts: "", limit: lim)
+                runningSlot = slot.id // 高亮当前正在测试的记忆槽
+
+                // 1) 下发并等待该槽全部电机执行到位（含未到位自动重发）。
+                loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] 槽位 \(slot.id) · 执行中…"
                 ble.log("提示", "下发记忆槽 \(slot.id)：[\(slot.heights.map { String(Int($0)) }.joined(separator: ", "))]")
-                await interruptibleSleep(milliseconds: params.intervalMs)
+                let arrived = await ble.dispatchAndWait(heights: normalizedHeights(slot.heights), limit: limCmd)
+                if loopShouldStop || !ble.connected { break }
+                if !arrived {
+                    ble.log("警告", "记忆槽 \(slot.id) 未全部到位，继续后续流程")
+                }
+
+                // 2) 到位后保持下方设定的睡眠时间，再进入下一个记忆槽。
+                if params.sleepMs > 0 {
+                    loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] 槽位 \(slot.id) · 睡眠 \(String(format: "%.1f", Double(params.sleepMs) / 1000))s…"
+                    await interruptibleSleep(milliseconds: params.sleepMs)
+                }
             }
         }
     }
@@ -1517,6 +1573,8 @@ struct ContentView: View {
         loopPaused = false
         loopStatus = "正在停止..."
         ble.log("提示", "正在停止循环测试")
+        // 打断正在等待到位的下发，让循环立即跳出而非等本槽超时。
+        ble.cancelSupervision()
     }
 
     private func finishLoop(defaultStatus: String) {
@@ -1525,20 +1583,20 @@ struct ContentView: View {
         loopRunning = false
         loopPaused = false
         loopShouldStop = false
-        loopMode = .idle
+        runningSlot = nil
     }
 }
 
 // MARK: - 单电机滑块行 (isolated so a drag doesn't re-render unrelated panels)
 struct MotorSliderRow: View {
     let index: Int
-    @Binding var height: Double
+    @Binding var angle: Double
 
     var body: some View {
         HStack(spacing: 10) {
             Text("ID \(index + 1)").font(.caption).foregroundColor(Theme.ink).frame(width: 34, alignment: .leading)
-            Slider(value: $height, in: 0...254, step: 1).tint(Theme.ink)
-            Text(HeightMap.displayText(Int(height)))
+            Slider(value: $angle, in: HeightMap.opMinDeg...HeightMap.opMaxDeg, step: 0.5).tint(Theme.ink)
+            Text(HeightMap.displayAngle(angle))
                 .font(.system(.caption, design: .monospaced))
                 .foregroundColor(Theme.ink)
                 .frame(width: 92, alignment: .trailing)
