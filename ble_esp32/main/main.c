@@ -211,11 +211,11 @@ void app_main(void)
     /* Register OTA text command handler as the BLE RX callback.
      * ble_ota_rx_handler checks for OTA_START/ABORT on 0xFFE2 text channel;
      * non-OTA text commands are forwarded to ble_rx_callback (gateway handler). */
-    if (hal_ble_init(ble_ota_rx_handler)) {
-        ESP_LOGI(TAG, "BLE pass-through service started, supports iOS connections");
-    } else {
-        ESP_LOGE(TAG, "BLE initialization failed");
+    if (!hal_ble_init(ble_ota_rx_handler)) {
+        ESP_LOGE(TAG, "BLE init failed — aborting to trigger rollback");
+        abort();
     }
+    ESP_LOGI(TAG, "BLE pass-through service started, supports iOS connections");
 
     hal_delay_ms(200);
     gateway_broadcast_config();
