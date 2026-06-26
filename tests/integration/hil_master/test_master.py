@@ -123,3 +123,44 @@ def test_query_returns_json_status_report(master: MasterConsole) -> None:
 
     print(f"\n[B03] MEASURED query round-trip = {latency*1000:.0f} ms; "
           f"response = {obj}")
+
+
+# The diagnostics task prints a one-line CAN/TWAI status on UART0 ~1 Hz
+# (hal_can_log_status):
+#   [CAN] state=RUNNING TEC=0 REC=0 | tx_ok=N tx_fail=N last_tx=.. | rx=N ..
+CAN_STATUS_RE = re.compile(
+    r"\[CAN\]\s+state=(\w+)\s+TEC=(\d+)\s+REC=(\d+).*?\brx=(\d+)")
+
+
+def test_can_bus_error_counters(master: MasterConsole) -> None:
+    """L2-B03 (CAN health): TWAI controller stays out of BUS_OFF and, on a
+    populated bus, reports zero TX/RX error counters (issue EMBD-21)."""
+    # The diagnostics line is emitted ~1 Hz; give it a few cycles.
+    sample = master.read_lines(4.0)
+    can_lines = [ln for ln in sample if CAN_STATUS_RE.search(ln)]
+    if not can_lines:
+        pytest.skip(
+            "no '[CAN] state=...' diagnostics line on UART0 within 4 s — is the "
+            "serial-diagnostics task running on this build/port?")
+
+    state, tec, rec, rx = CAN_STATUS_RE.search(can_lines[-1]).groups()
+    tec, rec, rx = int(tec), int(rec), int(rx)
+
+    print(
+        f"\n[B03/CAN] MEASURED last status: state={state} TEC={tec} REC={rec} "
+        f"rx={rx}  (samples={len(can_lines)})")
+
+    # 无 bus_off — always required; a RECOVERING controller is also unhealthy.
+    assert state not in ("BUS_OFF", "RECOVERING"), (
+        f"TWAI controller in {state} — bus fault (issue requires no bus_off)")
+
+    if rx == 0:
+        pytest.skip(
+            "no CAN frames received (rx=0) — no slave answering on the bus, so "
+            "the zero-error requirement can't be confirmed master-only. "
+            f"Measured state={state} TEC={tec} REC={rec}. Re-run with >=1 slave "
+            "powered on the 50 kbps bus.")
+
+    # Populated, healthy bus: error counters must be clean.
+    assert tec == 0, f"tx_error_counter (TEC) = {tec}, expected 0"
+    assert rec == 0, f"rx_error_counter (REC) = {rec}, expected 0"

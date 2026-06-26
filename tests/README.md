@@ -9,9 +9,10 @@ tests/
 │   ├── ble/             #   ESP32 gateway logic: buttons, lightshow, ota_bridge, enum_logic
 │   └── motor/           #   APM32 logic: OTA protocol state machine, sensor-error logic
 ├── integration/         # pytest HIL suites (bench hardware required)
-│   ├── pytest.ini       #   shared config (collects both suites)
+│   ├── pytest.ini       #   shared config (bare `pytest` collects the two single-board suites)
 │   ├── hil_motor/       #   APM32 slave HIL — UART debug shell (-DBUILD_TEST_FIRMWARE=ON)
-│   └── hil_master/      #   ESP32-C3 gateway HIL — UART0 console + BLE (bleak)
+│   ├── hil_master/      #   ESP32-C3 gateway HIL — UART0 console + BLE (bleak)
+│   └── hil_system/      #   dual-board L3+L4: host→BLE/UART→gateway→CAN→nodes (run explicitly)
 ├── python/              # standalone python tools (not pytest)
 │   └── ble_test.py      #   interactive BLE client (bleak), scans for "VeryFun"
 ├── web/                 # browser test apps
@@ -27,7 +28,7 @@ tests/
 All tools speak the current gateway protocol: BLE service `0xFFE0`
 (TX notify `0xFFE1`, RX write `0xFFE2`), device name `VeryFun BLE`,
 heights `0–254` over 6 motors, JSON actions (`query`/`estop`/`calibrate`)
-plus CSV motion and `CFG` lines. See [`docs/技术文档.md`](../docs/技术文档.md)
+plus CSV motion and `CFG` lines. See [`docs/esp32c3-apm32f103_firmware_specs.md`](../docs/esp32c3-apm32f103_firmware_specs.md)
 (host command set §19, reporting §20, bring-up checklist §26) for the full spec.
 
 ## Host C unit tests (no hardware, CI-safe)
@@ -51,11 +52,17 @@ cd tests/integration
 pytest hil_motor -m "smoke or can or motion"   # APM32 slave (APM32_PORT=... to pin the port)
 pytest hil_motor -s -m manual                  # interactive stall test
 pytest hil_master                              # ESP32 master (MASTER_PORT=... to pin the port)
-pytest                                         # both suites
+pytest                                         # the two single-board suites
+
+# Dual-board system suite (L3 integration + L4 acceptance) — run explicitly, as
+# it shares the gateway UART0 with hil_master:
+pytest -s hil_system -m l3                      # integration over CAN
+pytest -s hil_system -m l4                      # acceptance (BLE + UART)
 ```
 
-Both suites skip cleanly when no board is connected. Suite-specific setup is
-in `integration/hil_master/README.md` and `motor_control_apm32/docs/TESTING.md`.
+The suites skip cleanly when no board is connected. Suite-specific setup is in
+`integration/hil_master/README.md` and `integration/hil_system/README.md`; the
+HIL build/run guide is in the root `README.md` (Test section).
 
 ## Manual / interactive tools
 

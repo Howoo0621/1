@@ -1,10 +1,12 @@
 /**
  * @file hal_ble_esp32.c
- * @brief ESP32-S3 BLE serial-passthrough implementation (Bluetooth SIG compliant)
+ * @brief ESP32-C3 BLE serial-passthrough implementation (Bluetooth SIG compliant)
  *
  * This implementation is based on the ESP-IDF NimBLE stack and provides a
- * standard GATT serial-passthrough service. It uses the Nordic UART Service
- * (NUS) UUID to ensure perfect compatibility with iOS devices.
+ * GATT serial-passthrough service using the 16-bit transparent-UART UUIDs
+ * 0xFFE0/0xFFE1/0xFFE2 (the HM-10-style profile). This is NOT the Nordic UART
+ * Service (NUS, 6E400001-...); host clients (web/iOS apps, ble_client.py) must
+ * target 0xFFE0 accordingly.
  *
  * Bluetooth certification key points:
  * - Uses standard 16-bit UUIDs (0xFFE0, 0xFFE1, 0xFFE2)
