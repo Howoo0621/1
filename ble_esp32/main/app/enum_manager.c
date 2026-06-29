@@ -91,19 +91,25 @@ uint8_t enum_manager_present_mask(void)
 
 void enum_manager_status(char *buf, int buflen)
 {
-    int off = snprintf(buf, (size_t)buflen, "ENUM assigned=%u offer=%u:",
+    int off = snprintf(buf, (size_t)buflen, "ENUM assigned=%u offer=%u holders:",
                        (unsigned)enum_logic_assigned_count(&s_state),
                        (unsigned)s_offerId);
     for (int id = 1; id <= ENUM_MAX_NODES && off < buflen; id++) {
         uint32_t u = s_state.holder_uid[id];
         if (u != 0) {
             off += snprintf(buf + off, (size_t)(buflen - off),
-                            " %d=%08lx", id, (unsigned long)u);
+                            " %d=%08lx/%lums", id, (unsigned long)u,
+                            (unsigned long)s_state.holder_wait_tick[id]);
         }
     }
+    if (off < buflen) {
+        off += snprintf(buf + off, (size_t)(buflen - off), " obs:");
+    }
     for (int i = 0; i < s_nObs && off < buflen; i++) {
-    off += snprintf(buf + off, (size_t)(buflen - off),
-                    " tick%u=%lu", i, (unsigned long)s_obs[i].wait_tick);
+        off += snprintf(buf + off, (size_t)(buflen - off),
+                        " %u:%08lx/%lums", (unsigned)s_obs[i].id,
+                        (unsigned long)s_obs[i].uid,
+                        (unsigned long)s_obs[i].wait_tick);
     }
 }
 

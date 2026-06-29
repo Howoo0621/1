@@ -6,7 +6,7 @@
  * boards claim id 1 -> 1..6), 2-way collision random-keep, missing-board slot
  * free + refill, dropped-roll-call carry-over, and a stable steady state.
  */
-#include "minunit.h"
+#include "minunit.h"s
 #include "enum_logic.h"
 
 #include <string.h>
@@ -19,6 +19,15 @@ static enum_plan_t run(enum_state_t *st, const enum_obs_t *obs, int n, uint32_t 
     enum_plan_t plan;
     memset(&plan, 0, sizeof(plan));
     enum_logic_process(st, obs, n, MISS_THRESHOLD, rnd, &plan);
+    return plan;
+}
+
+/* Helper: run one cycle through the production by-time assignment path. */
+static enum_plan_t run_time(enum_state_t *st, const enum_obs_t *obs, int n)
+{
+    enum_plan_t plan;
+    memset(&plan, 0, sizeof(plan));
+    enum_logic_process_by_time(st, obs, n, MISS_THRESHOLD, &plan);
     return plan;
 }
 
@@ -158,6 +167,84 @@ static void test_stable_steady_state(void)
     }
 }
 
+/* Production path: larger wait_tick means the board powered earlier, so it
+ * receives the lower physical-order id. */
+static void test_by_time_orders_descending_wait_tick(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t obs[] = {
+        { 1, 0xA1, 30, 1000 },
+        { 1, 0xB2, 20, 1030 },
+        { 1, 0xC3, 10, 1015 },
+    };
+    enum_plan_t p = run_time(&st, obs, 3);
+
+    CHECK(holds(&st, 1, 0xB2), "by-time: largest tick gets id 1");
+    CHECK(holds(&st, 2, 0xC3), "by-time: middle tick gets id 2");
+    CHECK(holds(&st, 3, 0xA1), "by-time: smallest tick gets id 3");
+    CHECK(st.holder_wait_tick[1] == 1030, "id 1 stores tick");
+    CHECK(st.holder_wait_tick[2] == 1015, "id 2 stores tick");
+    CHECK(st.holder_wait_tick[3] == 1000, "id 3 stores tick");
+    CHECK(p.num_assigns == 2, "by-time: non-id1 boards get assign actions");
+}
+
+/* Before a full roster locks, a later observation with an earlier power-on tick
+ * can correct an already-assigned id. This is what keeps a missed first ACK from
+ * permanently locking the wrong physical order. */
+static void test_by_time_late_board_can_renumber_before_lock(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t first[] = {
+        { 1, 0xA1, 10, 1000 },
+    };
+    run_time(&st, first, 1);
+    CHECK(holds(&st, 1, 0xA1), "initial single board gets id 1");
+
+    enum_obs_t second[] = {
+        { 1, 0xA1, 20, 1000 },
+        { 2, 0xB2, 21, 1040 },
+    };
+    enum_plan_t p = run_time(&st, second, 2);
+
+    CHECK(holds(&st, 1, 0xB2), "late earlier-powered board moves to id 1");
+    CHECK(holds(&st, 2, 0xA1), "old board moves to id 2");
+    CHECK(p.num_assigns == 2, "renumber emits assign for both changed ids");
+}
+
+/* If two boards report the same wait_tick, physical order is no longer
+ * knowable from timing; the implementation falls back to UID order. */
+static void test_by_time_equal_tick_falls_back_to_uid(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t obs[] = {
+        { 1, 0x30, 10, 1000 },
+        { 1, 0x10, 11, 1000 },
+        { 1, 0x20, 12, 1000 },
+    };
+    run_time(&st, obs, 3);
+
+    CHECK(holds(&st, 1, 0x10), "equal tick: lowest uid gets id 1");
+    CHECK(holds(&st, 2, 0x20), "equal tick: middle uid gets id 2");
+    CHECK(holds(&st, 3, 0x30), "equal tick: highest uid gets id 3");
+}
+
+/* Legacy 5-byte ACKs have wait_tick=0. In that case by-time cannot know
+ * physical order, so it uses ACK arrival order as the compatibility fallback. */
+static void test_by_time_zero_tick_falls_back_to_arrival_order(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t obs[] = {
+        { 1, 0xA1, 30, 0 },
+        { 1, 0xB2, 10, 0 },
+        { 1, 0xC3, 20, 0 },
+    };
+    run_time(&st, obs, 3);
+
+    CHECK(holds(&st, 1, 0xB2), "zero tick: earliest arrival gets id 1");
+    CHECK(holds(&st, 2, 0xC3), "zero tick: next arrival gets id 2");
+    CHECK(holds(&st, 3, 0xA1), "zero tick: latest arrival gets id 3");
+}
+
 int main(void)
 {
     printf("test_enum_logic\n");
@@ -168,5 +255,9 @@ int main(void)
     RUN(test_missing_board_freed_and_refilled);
     RUN(test_dropped_rollcall_tolerated);
     RUN(test_stable_steady_state);
+    RUN(test_by_time_orders_descending_wait_tick);
+    RUN(test_by_time_late_board_can_renumber_before_lock);
+    RUN(test_by_time_equal_tick_falls_back_to_uid);
+    RUN(test_by_time_zero_tick_falls_back_to_arrival_order);
     return SUMMARY();
 }

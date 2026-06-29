@@ -24,6 +24,10 @@ typedef struct
 
 void CanServiceInit(void);
 
+/* Start the boot-order timer as early as possible after SystemTickInit().
+ * CanServiceInit() also calls this as a fallback for older startup paths. */
+void CanServiceBootTickStart(void);
+
 /* Master-driven enumeration is handled inline in CanServicePoll() /
  * CanServiceReceiveCommand(): the slave answers the master's ENUM_POLL /
  * ENUM_OFFER / ENUM_ASSIGN frames with ENUM_ACK(id, uid). No boot-time probe. */

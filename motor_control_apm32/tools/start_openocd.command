@@ -3,7 +3,7 @@
 # Leave this terminal open and connect from another shell (or VS Code's
 # cortex-debug "attach" config) on tcp/3333.
 #
-#   GDB:    arm-none-eabi-gdb build-gcc/motor_control_apm32.elf \
+#   GDB:    arm-none-eabi-gdb app/build/motor_control_apm32.elf \
 #               -ex 'target extended-remote :3333' \
 #               -ex 'monitor reset halt'
 #   Telnet: telnet localhost 4444   (OpenOCD command shell)

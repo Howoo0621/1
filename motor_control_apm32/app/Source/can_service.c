@@ -61,7 +61,7 @@ static uint32_t s_ackDueMs   = 0U;   /* when the pending ACK is due            *
 static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff */
 
 /* ---- Boot-time tick counter for physical-position enumeration ----
- * s_tickStart:    captured once at power-on (CanServiceInit).
+ * s_tickStart:    captured once near the start of app boot.
  * s_tickLocked:   frozen when the first ENUM_POLL arrives (all nodes get
  *                 the broadcast simultaneously, so the tick delta reflects
  *                 power-on order: larger = powered earlier).
@@ -69,6 +69,15 @@ static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff
 static uint32_t s_tickStart   = 0U;
 static uint32_t s_tickLocked  = 0U;
 static uint8_t  s_tickRunning = 0U;
+
+void CanServiceBootTickStart(void)
+{
+    if (s_tickRunning == 0U && s_tickLocked == 0U)
+    {
+        s_tickStart   = SystemTickGetMs();
+        s_tickRunning = 1U;
+    }
+}
 
 /* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=boot_tick LE24. */
 static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
@@ -216,15 +225,11 @@ static void CanPackU16X100(float angle, uint8_t *out)
 
 void CanServiceInit(void)
 {
-    /* Start the boot-time tick counter. The counter runs from power-on until
+    /* Start the boot-time tick counter. The counter runs from early app boot until
      * the first ENUM_POLL broadcast freezes it. Because POLL is a broadcast
      * frame, every node freezes at the same instant — the accumulated tick
      * therefore reflects power-on order: larger tick = powered earlier. */
-    if (s_tickRunning == 0U && s_tickLocked == 0U)
-    {
-        s_tickStart   = SystemTickGetMs();
-        s_tickRunning = 1U;
-    }
+    CanServiceBootTickStart();
 
     /* RX is serviced by polling FIFO0 in CanServicePoll()/CanServiceReceiveCommand().
      * Do NOT enable CAN_INT_F0MP here: there is no USBD1_LP_CAN1_RX0_IRQHandler and
