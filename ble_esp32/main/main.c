@@ -174,7 +174,7 @@ static void diagnostics_task(void *arg)
 
         /* --- Node-id enumeration --- (which chip UID holds each id) */
         {
-            char ebuf[160];
+            char ebuf[512];
             enum_manager_status(ebuf, sizeof(ebuf));
             ESP_LOGI(TAG, "%s", ebuf);
         }

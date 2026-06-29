@@ -34,6 +34,6 @@ uint8_t enum_manager_assigned_count(void);
  *  0 when no board has enumerated yet. */
 uint8_t enum_manager_present_mask(void);
 
-/** Write a one-line "ENUM assigned=N: 1=<uid> 2=<uid> ..." summary into buf,
- *  for diagnostics. Shows exactly which chip UID holds each id. */
+/** Write a one-line enumeration summary into buf. Shows holder id/uid/tick
+ *  pairs and the latest observed ACK id/uid/tick triples for diagnostics. */
 void enum_manager_status(char *buf, int buflen);

@@ -9,16 +9,24 @@
 # (AIRCR SYSRESETREQ) flash path; the "BUG: can't assert SRST" line is benign.
 #
 # Env overrides:
-#   APP_ELF=<path>   application ELF (default: build-gcc production app)
+#   APP_ELF=<path>   application ELF (default: app/build/motor_control_apm32.elf)
+#   BL_BUILD=<path>  bootloader build dir (default: bootloader/build)
 set -euo pipefail
 
 APM32_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APM32_DIR"
 
 BL_DIR="bootloader"
-BL_BUILD="$BL_DIR/build-gcc"
+BL_BUILD="${BL_BUILD:-$BL_DIR/build}"
+if [ ! -f "$BL_BUILD/build.ninja" ] && [ ! -f "$BL_BUILD/Makefile" ] && [ -d "$BL_DIR/build-gcc" ] && { [ -f "$BL_DIR/build-gcc/build.ninja" ] || [ -f "$BL_DIR/build-gcc/Makefile" ]; }; then
+    BL_BUILD="$BL_DIR/build-gcc"
+fi
+APP_BUILD_DIR="${APP_BUILD_DIR:-app/build}"
+if [ ! -f "$APP_BUILD_DIR/build.ninja" ] && [ ! -f "$APP_BUILD_DIR/Makefile" ] && [ -d "app/build-gcc" ] && { [ -f "app/build-gcc/build.ninja" ] || [ -f "app/build-gcc/Makefile" ]; }; then
+    APP_BUILD_DIR="app/build-gcc"
+fi
 BL_ELF="$BL_BUILD/dc_motor_bootloader.elf"
-APP_ELF="${APP_ELF:-app/build-gcc/motor_control_apm32.elf}"
+APP_ELF="${APP_ELF:-$APP_BUILD_DIR/motor_control_apm32.elf}"
 CFG="$APM32_DIR/openocd/apm32f103cb.cfg"
 
 bold() { printf "\033[1m%s\033[0m\n" "$*"; }

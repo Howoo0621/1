@@ -938,6 +938,7 @@ int main(void)
 
     SystemClockConfig();
     SystemTickInit();
+    CanServiceBootTickStart();
 
     BoardGpioInit();
     DebugUartInit();
