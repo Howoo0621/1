@@ -1,9 +1,15 @@
 # DC Motor BLE — iOS App
 
 Native SwiftUI control app for the `VeryFun BLE` motor gateway: scan/connect,
-query, motion (heights 0–254 × 6 motors), CFG, calibration panel, e-stop,
-memory slots and loop testing. Styled after the puttreal-market-intel design
-system.
+query, motion by **real mechanical angle** (the post-calibration operating
+range 1.5°–71.5° × 6 motors), CFG, calibration panel, e-stop, memory slots and
+loop testing. Styled after the puttreal-market-intel design system.
+
+Motion is commanded in degrees and converted to the gateway's 0–254 wire
+"height" with the firmware's exact sine map (`ble_esp32/main/app/height_map.c`)
+before sending. Self-calibration maps each node's individual raw sensor travel
+onto the same angle range, so a commanded angle is the same mechanical posture
+on every motor.
 
 ```
 ios/

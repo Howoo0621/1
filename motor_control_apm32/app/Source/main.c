@@ -375,7 +375,7 @@ static uint8_t CalibrationRawIsStable(uint16_t rawCount)
         }
     }
     else
-    {
+    {  
         s_calibStableCount = 0U;
     }
 
@@ -452,6 +452,13 @@ static void CalibrationUpdate(void)
                 motor_ctrl_emergency_stop(&s_motor);
 
                 rawDeg = s_calibReverseDeg;
+                /* Anchor the map by DIRECTION, not raw value: the reverse end
+                 * stop (reached by -PWM) is always mapped angle 0 (height 0) and
+                 * the forward end stop (reached by +PWM) is always the max (height
+                 * 254). Mt6701SetAngleMap carries the signed raw span, so whether
+                 * the sensor/magnet were installed with forward_raw > reverse_raw
+                 * or the reverse, increasing height always drives the same physical
+                 * way (rotor outward). Both raw orderings are unit-tested. */
                 if (Mt6701SetAngleMap(s_calibReverseDeg, s_calibForwardDeg,
                                        ANGLE_CALIB_MIN_DEG, ANGLE_CALIB_MAX_DEG) == 0U)
                 {
@@ -567,6 +574,13 @@ ProcessCanCommand(const CanCommandFrame_t *cmd)
                 DebugUartSendLineEnd();
                 CalibrationFail();
             }
+            /* Stall recovery: every motion command re-arms the current-based
+             * stall detector (fresh anchor + grace), so a node that stopped on
+             * a stall fault always accepts and executes the next command
+             * instead of instantly re-tripping on the stale jam window.
+             * motor_ctrl_set_target below does the same for the controller's
+             * own detector (clears fault_latched, stall_counter, anchor). */
+            ControlProtectionOnMotionCommand();
             motor_ctrl_set_target(&s_motor, cmd->sub_mode, cmd->target_angle, cmd->value);
             DebugUartSendString("Motor target set status=");
             DebugUartSendUint(s_motor.status_code);
@@ -729,16 +743,29 @@ static void RunControlLoop(void)
 
     CheckAndReportSensorError();
 
-    /* Current-based protection (hardware spec V1.4): overcurrent >=1.0A for
-     * 200ms, and stall >=0.8A with the MT6701 absolute angle frozen for 500ms.
-     * Reached only outside calibration (which intentionally drives the motor
-     * into its mechanical end stops). Angle is the absolute Hall encoder
-     * reading in whole degrees, used purely as a "not moving" indicator. */
+    /* Current-based protection (hardware spec V1.2): overcurrent >=1.0A for
+     * 200ms, and stall >=0.8A with the shaft frozen for 500ms. Reached only
+     * outside calibration (which intentionally drives into the end stops).
+     * The angle is passed in CENTI-degrees (x100): with whole-degree resolution
+     * a slow move — every move's static-friction break-away, which on this motor
+     * also draws near-stall current — failed to cross an integer degree within
+     * 500ms and tripped a FALSE stall. Centi-degrees + net-progress tracking
+     * (see control_protection.c) make "frozen" mean truly not moving.
+     *
+     * Skip during the startup/kick phase (first STARTUP_PHASE_MS + kick time)
+     * to avoid tripping on the intentional high-current burst that breaks
+     * static friction. Calibration is handled separately (no motor_ctrl_update
+     * involved), so is_startup_phase is only true during motor moves. */
+    if ((s_calibState == CALIB_STATE_IDLE) && s_motor.is_startup_phase)
+    {
+        ControlProtectionSetCommandTimestamp(SystemStateGetUptimeMs());
+    }
+    else
     {
         uint16_t currentMa = AdcServiceReadMotorCurrentMilliAmp();
-        uint16_t angleWhole = (nowAngle > 0.0f) ? (uint16_t)nowAngle : 0U;
+        uint16_t angleCenti = (nowAngle > 0.0f) ? (uint16_t)(nowAngle * 100.0f) : 0U;
 
-        ControlProtectionUpdate(currentMa, angleWhole);
+        ControlProtectionUpdate(currentMa, angleCenti);
 
         if ((s_motor.status_code == MOTOR_STATUS_RUNNING) &&
             ((ControlProtectionIsOverCurrent() != 0U) ||
