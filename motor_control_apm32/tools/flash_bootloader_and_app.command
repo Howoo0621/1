@@ -27,6 +27,8 @@ if [ ! -f "$APP_BUILD_DIR/build.ninja" ] && [ ! -f "$APP_BUILD_DIR/Makefile" ] &
 fi
 BL_ELF="$BL_BUILD/dc_motor_bootloader.elf"
 APP_ELF="${APP_ELF:-$APP_BUILD_DIR/motor_control_apm32.elf}"
+BL_BIN="$BL_BUILD/dc_motor_bootloader.bin"
+APP_BIN="${APP_ELF%.elf}.bin"
 CFG="$APM32_DIR/openocd/apm32f103cb.cfg"
 
 bold() { printf "\033[1m%s\033[0m\n" "$*"; }
@@ -41,25 +43,25 @@ cmake --build "$BL_BUILD"
 
 [ -f "$BL_ELF" ]  || { echo "missing $BL_ELF";  exit 1; }
 [ -f "$APP_ELF" ] || { echo "missing $APP_ELF (build the app first)"; exit 1; }
+[ -f "$BL_BIN" ]  || { echo "missing $BL_BIN";  exit 1; }
+[ -f "$APP_BIN" ] || { echo "missing $APP_BIN (build the app first)"; exit 1; }
 
 bold "[2/3] Flashing bootloader (0x08000000) + application (0x08004000)"
-echo "  bootloader: $BL_ELF"
-echo "  application: $APP_ELF"
+echo "  bootloader: $BL_BIN"
+echo "  application: $APP_BIN"
 openocd -f "$CFG" \
     -c "reset_config none" -c "adapter speed 480" \
     -c "init" -c "halt" \
     -c "mww 0xE000ED0C 0x05FA0004" -c "sleep 50" -c "halt" \
     -c "mww 0xE000E010 0" -c "reg primask 1" \
-    -c "flash write_image erase $BL_ELF"  -c "verify_image $BL_ELF" \
-    -c "flash write_image erase $APP_ELF" -c "verify_image $APP_ELF" \
+    -c "flash write_image erase $BL_BIN 0x08000000 bin"  -c "verify_image $BL_BIN 0x08000000 bin" \
+    -c "flash write_image erase $APP_BIN 0x08004000 bin" -c "verify_image $APP_BIN 0x08004000 bin" \
     -c "mww 0xE000ED0C 0x05FA0004" -c "sleep 100" -c "shutdown"
 
 bold "[3/4] Building the combined firmware image (bootloader + app)"
 # A single 0x08000000-based image: bootloader padded to its 16 KB region,
 # followed by the application. Handy as one archival artifact; the over-CAN
 # combined update consumes the two .bin halves directly (see below).
-BL_BIN="$BL_BUILD/dc_motor_bootloader.bin"
-APP_BIN="${APP_ELF%.elf}.bin"
 COMBINED="$APM32_DIR/combined_firmware.bin"
 if [ -f "$BL_BIN" ] && [ -f "$APP_BIN" ]; then
     # 16 KB of 0xFF (erased boot region), overlay the bootloader, append the app.

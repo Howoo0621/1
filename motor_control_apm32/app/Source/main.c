@@ -927,6 +927,7 @@ static void Mt6701DiagLoop(void)
 
 int main(void)
 {
+    
     uint8_t needBootCalib = 0U;
 
 #ifdef WITH_BOOTLOADER

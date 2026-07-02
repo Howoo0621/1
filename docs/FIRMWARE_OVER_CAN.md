@@ -81,8 +81,10 @@ resend; a duplicate (lost ACK) is re-ACKed without re-writing flash. The slave
 programs flash word-by-word as bytes arrive and pads a partial final word with
 `0xFF`. Bad final CRC forces a fresh START (re-erase) before any retry.
 
-Only one node updates at a time: START is addressed to a specific node id, so
-other powered nodes ignore the session and avoid ACK collisions.
+Application OTA normally updates one node at a time, but START may also use
+`node = 0xFF` for an app broadcast. Broadcast PONG/DONE responses also use
+`0xFF`, so nodes running the updated protocol put identical response frames on
+the CAN bus. Bootloader-region OTA (`OTABL`) remains single-node only.
 
 The bootloader knows its own node id because the application writes its
 runtime-enumerated id into backup register `BKP_DR2` just before rebooting into
@@ -108,6 +110,10 @@ cmake --build motor_control_apm32/app/build-gcc
 # image must be the application .bin built with WITH_BOOTLOADER=ON (0x08004000)
 motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 \
     motor_control_apm32/app/build-gcc/motor_control_apm32.bin
+
+# app broadcast only; use single-node loops for bootloader updates
+motor_control_apm32/tools/ota_flash.py --port /dev/cu.usbserial-XXXX --node 255 \
+    --app motor_control_apm32/app/build-gcc/motor_control_apm32.bin
 ```
 
 Or drive the master directly: send the host line `OTA,<node>,<size>,<crc32hex>`

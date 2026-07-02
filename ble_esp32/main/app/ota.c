@@ -28,6 +28,11 @@
 #define OTA_ST_PONG  0x52u
 #define OTA_ST_DONE  0x53u
 
+#define OTA_NODE_MIN        1u
+#define OTA_NODE_MAX        6u
+#define OTA_NODE_BROADCAST  0xFFu
+#define CAN_CONFIG_BROADCAST_TARGET 0x00u
+
 /* CONFIG ext-cmd that reboots a running app into its bootloader. Must match
  * CAN_CONFIG_CMD_REBOOT_BOOTLOADER in the slave's app_config.h. */
 #define CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0u
@@ -95,6 +100,26 @@ static void can_send_req(const uint8_t *data, uint8_t len)
     hal_can_send(OTA_CAN_ID_REQ, data, len, 20);
 }
 
+static bool ota_node_is_single(unsigned node)
+{
+    return node >= OTA_NODE_MIN && node <= OTA_NODE_MAX;
+}
+
+static bool ota_node_is_app_target(unsigned node)
+{
+    return ota_node_is_single(node) || node == OTA_NODE_BROADCAST;
+}
+
+static bool ota_node_is_broadcast(uint8_t node)
+{
+    return node == OTA_NODE_BROADCAST;
+}
+
+static uint8_t ota_config_target_for_app_ota(uint8_t node)
+{
+    return ota_node_is_broadcast(node) ? CAN_CONFIG_BROADCAST_TARGET : node;
+}
+
 /* Wait for a slave response frame (id 0x7DE) for up to timeout_ms.
  * Returns the response length (>0) and fills resp[8], or 0 on timeout. */
 static int can_wait_resp(uint8_t *resp, uint32_t timeout_ms)
@@ -113,6 +138,38 @@ static int can_wait_resp(uint8_t *resp, uint32_t timeout_ms)
     return 0;
 }
 
+static bool wait_for_ack(uint8_t op, uint8_t next_seq, uint32_t timeout_ms)
+{
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+    while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 50);
+        if (n >= 3 && resp[0] == OTA_ST_ACK && resp[1] == op && resp[2] == next_seq) {
+            return true;
+        }
+        if (n >= 2 && resp[0] == OTA_ST_NAK && resp[1] == op) {
+            return false;
+        }
+    }
+    return false;
+}
+
+static int wait_for_done(uint32_t timeout_ms)
+{
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+    while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 50);
+        if (n >= 1 && resp[0] == OTA_ST_DONE) {
+            return 1;
+        }
+        if (n >= 2 && resp[0] == OTA_ST_NAK && resp[1] == OTA_OP_END) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* CAN bootloader transactions                                         */
 /* ------------------------------------------------------------------ */
@@ -122,7 +179,7 @@ static void reboot_target(uint8_t node)
 {
     uint8_t f[8] = {0};
     f[0] = 0x02;                              /* CAN_CMD_CONFIG */
-    f[1] = node;
+    f[1] = ota_config_target_for_app_ota(node);
     f[4] = CAN_CONFIG_CMD_REBOOT_BOOTLOADER;
     hal_can_send(MASTER_CAN_ID, f, 8, 20);
 }
@@ -149,7 +206,8 @@ static bool wait_for_bootloader(uint8_t node, uint32_t timeout_ms)
         can_send_req(ping, 2);
         uint8_t resp[8];
         int n = can_wait_resp(resp, 150);
-        if (n >= 2 && resp[0] == OTA_ST_PONG && resp[1] == node) {
+        if (n >= 2 && resp[0] == OTA_ST_PONG &&
+            (ota_node_is_broadcast(node) || resp[1] == node)) {
             return true;
         }
     }
@@ -164,9 +222,7 @@ static bool ota_start(uint8_t node, uint32_t size)
                          (uint8_t)size, (uint8_t)(size >> 8),
                          (uint8_t)(size >> 16), (uint8_t)(size >> 24) };
         can_send_req(f, 6);
-        uint8_t resp[8];
-        int n = can_wait_resp(resp, 1000);  /* erase can take a while */
-        if (n >= 2 && resp[0] == OTA_ST_ACK && resp[1] == OTA_OP_START) {
+        if (wait_for_ack(OTA_OP_START, 0u, 1000)) {  /* erase can take a while */
             return true;
         }
     }
@@ -184,20 +240,15 @@ static bool ota_data(uint8_t seq, const uint8_t *data, uint8_t n)
         memcpy(&f[2], data, n);
         can_send_req(f, (uint8_t)(2 + n));
 
-        uint8_t resp[8];
-        int r = can_wait_resp(resp, 300);
-        if (r >= 3 && resp[0] == OTA_ST_ACK && resp[1] == OTA_OP_DATA) {
-            return true;                 /* accepted, next seq expected */
+        if (wait_for_ack(OTA_OP_DATA, (uint8_t)(seq + 1u), 300)) {
+            return true;
         }
-        if (r >= 3 && resp[0] == OTA_ST_NAK && resp[1] == OTA_OP_DATA) {
-            /* slave expects resp[3]; for our in-order sender resend the frame */
-            continue;
-        }
-        /* timeout: resend */
+        /* NAK or timeout: resend. */
     }
     return false;
 }
 
+#if 0
 static bool ota_end(uint32_t crc32)
 {
     for (int retry = 0; retry < 5; retry++) {
@@ -212,6 +263,26 @@ static bool ota_end(uint32_t crc32)
         }
         if (n >= 1 && resp[0] == OTA_ST_NAK) {
             return false;                /* CRC/size mismatch — do not retry */
+        }
+    }
+    return false;
+}
+
+#endif
+
+static bool ota_end_strict(uint32_t crc32)
+{
+    for (int retry = 0; retry < 5; retry++) {
+        uint8_t f[5] = { OTA_OP_END,
+                         (uint8_t)crc32, (uint8_t)(crc32 >> 8),
+                         (uint8_t)(crc32 >> 16), (uint8_t)(crc32 >> 24) };
+        can_send_req(f, 5);
+        int r = wait_for_done(1000);
+        if (r > 0) {
+            return true;
+        }
+        if (r < 0) {
+            return false;
         }
     }
     return false;
@@ -358,8 +429,8 @@ bool ota_try_handle_command(const char *line)
         return false;
     }
     if (sscanf(line, "OTA,%u,%u,%lx", &node, &size, &crc) != 3 ||
-        node < 1 || node > 6 || size == 0) {
-        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"usage: OTA,<node>,<size>,<crc32hex>\"}\n");
+        !ota_node_is_app_target(node) || size == 0) {
+        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"usage: OTA,<node>,<size>,<crc32hex> (node 1-6 or 255 broadcast)\"}\n");
         return true;
     }
 
@@ -395,7 +466,7 @@ bool ota_try_handle_command(const char *line)
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"xmodem/transfer failed\"}\n");
         return true;
     }
-    if (!ota_end((uint32_t)crc)) {
+    if (!ota_end_strict((uint32_t)crc)) {
         s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"image CRC/size rejected by node\"}\n");
         return true;
@@ -431,8 +502,8 @@ bool ota_try_handle_bootloader_command(const char *line)
         return false;
     }
     if (sscanf(line, "OTABL,%u,%u,%lx", &node, &size, &crc) != 3 ||
-        node < 1 || node > 6 || size == 0) {
-        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"usage: OTABL,<node>,<size>,<crc32hex>\"}\n");
+        !ota_node_is_single(node) || size == 0) {
+        ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"usage: OTABL,<node>,<size>,<crc32hex> (node 1-6 only; broadcast disabled)\"}\n");
         return true;
     }
 
@@ -460,7 +531,7 @@ bool ota_try_handle_bootloader_command(const char *line)
         ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"xmodem/transfer failed\"}\n");
         return true;
     }
-    if (!ota_end((uint32_t)crc)) {
+    if (!ota_end_strict((uint32_t)crc)) {
         s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"otabl\":\"error\",\"msg\":\"boot image CRC/size rejected by node\"}\n");
         return true;

@@ -15,6 +15,8 @@ motor_control_apm32/common/ota_protocol.h and ble_esp32/main/app/ota.c.
 Usage:
     # app only (back-compat):
     ota_flash.py --port /dev/cu.usbserial-XXXX --node 2 app.bin
+    # app broadcast:
+    ota_flash.py --port /dev/cu.usbserial-XXXX --node 255 --app app.bin
     # combined (app first, then bootloader) — the whole firmware over CAN:
     ota_flash.py --port ... --node 2 --app app.bin --bootloader dc_motor_bootloader.bin
     # bootloader only:
@@ -146,6 +148,9 @@ def xmodem_send(ser, image: bytes):
 
 
 BOOT_REGION_SIZE = 16 * 1024   # bootloader region; an OTABL image must fit it
+NODE_MIN = 1
+NODE_MAX = 6
+APP_BROADCAST_NODE = 255
 
 
 def flash_region(ser, prefix: str, node: int, image: bytes, label: str):
@@ -195,7 +200,8 @@ def main():
     ap.add_argument("--app", help="application .bin (WITH_BOOTLOADER=ON, linked at 0x08004000)")
     ap.add_argument("--bootloader", help="bootloader .bin (dc_motor_bootloader.bin, 0x08000000, <= 16 KB)")
     ap.add_argument("--port", required=True, help="master UART, e.g. /dev/cu.usbserial-XXXX")
-    ap.add_argument("--node", type=int, required=True, help="target node id (1-6)")
+    ap.add_argument("--node", type=int, required=True,
+                    help="target node id (1-6, or 255 for app broadcast)")
     ap.add_argument("--baud", type=int, default=115200)
     args = ap.parse_args()
 
@@ -205,6 +211,10 @@ def main():
         ap.error("nothing to flash: give an app image (positional or --app) and/or --bootloader")
     if args.app and args.image:
         ap.error("pass the app image once: either positional or --app, not both")
+    if not (NODE_MIN <= args.node <= NODE_MAX or args.node == APP_BROADCAST_NODE):
+        ap.error("node must be 1-6, or 255 for app broadcast")
+    if boot_path and args.node == APP_BROADCAST_NODE:
+        ap.error("node 255 is app-broadcast only; bootloader OTA must loop single nodes 1-6")
 
     app_image = read_bin(app_path, "application") if app_path else None
     boot_image = read_bin(boot_path, "bootloader") if boot_path else None

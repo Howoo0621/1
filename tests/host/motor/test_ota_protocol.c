@@ -277,14 +277,45 @@ int main(void)
         ota_init(&ctx, &io, 4);
         req[0] = OTA_OP_PING; req[1] = OTA_NODE_BROADCAST;
         uint8_t rl = feed(&ctx, req, 2, resp, &jump);
-        CHECK(rl == 4 && resp[0] == OTA_ST_PONG && resp[1] == 4 &&
-              resp[2] == OTA_BL_VERSION && resp[3] == OTA_STATE_IDLE, "PING -> PONG");
+        CHECK(rl == 4 && resp[0] == OTA_ST_PONG && resp[1] == OTA_NODE_BROADCAST &&
+              resp[2] == OTA_BL_VERSION && resp[3] == OTA_STATE_IDLE, "broadcast PING -> broadcast PONG");
         /* PING addressed to a different node is ignored. */
         req[1] = 3;
         CHECK(feed(&ctx, req, 2, resp, &jump) == 0, "PING for other node ignored");
     }
 
-    /* --- 9. Boot-region backend: same state machine, 16 KB capacity --- */
+    /* --- 9. Broadcast START keeps DONE response identical across nodes --- */
+    {
+        uint8_t req[8], resp[8]; int jump;
+        const uint32_t size = 16;
+        static uint8_t img[16];
+        fill_pattern(img, size);
+        io_init(&io, &flash);
+        ota_init(&ctx, &io, 2);
+
+        req[0] = OTA_OP_START; req[1] = OTA_NODE_BROADCAST;
+        req[2] = size; req[3] = req[4] = req[5] = 0;
+        CHECK(feed(&ctx, req, 6, resp, &jump) == 3 && resp[0] == OTA_ST_ACK,
+              "broadcast START accepted");
+
+        uint8_t seq = 0; uint32_t off = 0;
+        while (off < size) {
+            uint8_t n = (size - off >= 6) ? 6 : (uint8_t)(size - off);
+            req[0] = OTA_OP_DATA; req[1] = seq; memcpy(&req[2], &img[off], n);
+            feed(&ctx, req, (uint8_t)(2 + n), resp, &jump);
+            off += n; seq++;
+        }
+
+        uint32_t crc = ota_crc32_final(ota_crc32_update(ota_crc32_init(), img, size));
+        req[0] = OTA_OP_END;
+        req[1] = crc & 0xFF; req[2] = (crc >> 8) & 0xFF;
+        req[3] = (crc >> 16) & 0xFF; req[4] = (crc >> 24) & 0xFF;
+        uint8_t rl = feed(&ctx, req, 5, resp, &jump);
+        CHECK(rl == 2 && resp[0] == OTA_ST_DONE && resp[1] == OTA_NODE_BROADCAST,
+              "broadcast END -> broadcast DONE");
+    }
+
+    /* --- 10. Boot-region backend: same state machine, 16 KB capacity --- */
     /* The app-side bootloader self-update (CONFIG 0xB2, bootloader_update.c)
      * reuses this exact state machine with app_capacity set to the 16 KB boot
      * region instead of the app region. Prove a bootloader-sized image lands in

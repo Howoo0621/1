@@ -373,6 +373,9 @@ OTA,<node>,<size>,<crc32hex>
 (built for the bootloader layout, linked at `0x08004000`). Example header:
 `OTA,2,21760,1a2b3c4d`.
 
+`<node>` may be `1..6`, or `255` for application broadcast OTA. Bootloader
+updates use `OTABL` and are intentionally single-node only.
+
 #### Behavior
 - The master reboots node `<node>` into its CAN bootloader (CONFIG `ext_cmd=0xB0`),
   pings until it answers, then relays the image to it over CAN. See
