@@ -7,6 +7,7 @@
 #include "system_tick.h"
 #include "control_protection.h"
 #include "node_id.h"
+#include "enum_diag.h"
 #include "apm32f10x_can.h"
 #include <math.h>
 
@@ -89,6 +90,11 @@ static void CanServiceServiceAck(void)
         ((int32_t)(SystemTickGetMs() - s_ackDueMs) >= 0))
     {
         s_ackPending = 0U;
+
+    #ifdef ENUM_DIAG
+        EnumDiagLogAckSent(s_ackId);
+    #endif
+
         CanServiceSendEnumAck(s_ackId, NodeIdGetUid());
     }
 }
@@ -106,6 +112,11 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
     if (rx->stdID == CAN_STD_ID_ENUM_POLL)
     {
         uint8_t myId = NodeIdGet();
+
+    #ifdef ENUM_DIAG
+        EnumDiagLogPoll(myId);
+    #endif
+
         if ((myId >= NODE_ID_MIN) && (myId <= NODE_ID_MAX))
         {
             CanServiceScheduleAck(myId);
@@ -118,12 +129,35 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
     if (rx->stdID == CAN_STD_ID_ENUM_OFFER)
     {
         uint8_t offered = (rx->dataLengthCode >= 1U) ? rx->data[0] : NODE_ID_UNSET;
-        if ((NodeIdGet() == NODE_ID_UNSET) &&
+        // if ((NodeIdGet() == NODE_ID_UNSET) &&
+        //    (offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
+        uint8_t myId = NodeIdGet();
+        if ((myId == NODE_ID_UNSET) &&
             (offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
         {
             NodeIdSet(offered);
             CanServiceScheduleAck(offered);
         }
+
+    #ifdef ENUM_DIAG
+        {
+            uint8_t action = 0U;
+            if (myId != NODE_ID_UNSET)
+            {
+                action = 1U;   /* already assigned */
+            }
+            else if ((offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
+            {
+                action = 0U;   /* accept */
+            }
+            else
+            {
+                action = 2U;   /* invalid id */
+            }
+            EnumDiagLogOffer(offered, myId, action);
+        }
+    #endif
+
         return true;
     }
 
@@ -142,6 +176,15 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
                 NodeIdSet(newId);
                 CanServiceScheduleAck(newId);
             }
+
+    #ifdef ENUM_DIAG
+            {
+                uint8_t matched = ((target == NodeIdGetUid()) &&
+                    (newId >= NODE_ID_MIN) && (newId <= NODE_ID_MAX)) ? 1U : 0U;
+                EnumDiagLogAssign(newId, target, matched);
+            }
+    #endif
+
         }
         return true;
     }
@@ -189,6 +232,12 @@ void CanServiceCheckBusHealth(void)
 {
     if (CAN_ReadStatusFlag(CAN1, CAN_FLAG_ERRP) != RESET)
     {
+    #ifdef ENUM_DIAG
+        uint32_t tec = (uint32_t)CAN_ReadLSBTxErrorCounter(CAN1);
+        uint32_t rec = (uint32_t)CAN_ReadRxErrorCounter(CAN1);
+        EnumDiagLogCanError(tec, rec);
+    #endif
+        
         CAN_Reset(CAN1);
         BoardCanInit();
         CanServiceInit();
@@ -229,7 +278,7 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
                 return false;
             }
             CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rxMsg);
-            CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
+            // CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
         }
 
         /* A directly-read frame may be a master enumeration frame (buffered
@@ -380,12 +429,20 @@ void CanServicePoll(void)
 {
     /* Emit a due ENUM_ACK (uid-backoff after a POLL/OFFER/ASSIGN). */
     CanServiceServiceAck();
+    
+#ifdef ENUM_DIAG
+    if (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0OVR) != RESET)
+    {
+        EnumDiagLogFifoOverrun();
+        CAN_ClearStatusFlag(CAN1, CAN_FLAG_F0OVR);
+    }
+#endif
 
     if ((s_hasPendingRx == 0U) && (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0MP) != RESET))
     {
         CAN_RxMessage_T rx;
         CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rx);
-        CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
+        // CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
 
         /* Handle master enumeration frames inline; buffer everything else. */
         if (!CanServiceHandleEnum(&rx))

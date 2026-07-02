@@ -1,6 +1,6 @@
 {
-  "idf.currentSetup": "/Users/alex/.espressif/v6.0.1/esp-idf",
-  "cmake.sourceDirectory": "C:/my/codeversion/DC_motor/20260515/ble_esp32/managed_components/espressif__led_strip/examples/led_strip_rmt_ws2812/main",
+  "idf.currentSetup": "D:/Application/ESP_IDF/.espressif/v6.0.1/esp-idf",
+  "cmake.sourceDirectory": "d:/ProjectCode/puttreal-IdAssign/ble_esp32",
   "idf.openOcdConfigs": [
     "board/esp32c3-builtin.cfg"
   ],
@@ -13,6 +13,6 @@
   "clangd.arguments": [
     "--background-index",
     "--query-driver=**",
-    "--compile-commands-dir=c:\\my\\codeversion\\DC_motor\\20260515\\ble_esp32\\build"
+    "--compile-commands-dir=d:\\ProjectCode\\puttreal-IdAssign\\ble_esp32\\build"
   ]
 }

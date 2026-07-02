@@ -2,16 +2,46 @@
     "configurations": [
         {
             "name": "APM32F103",
-            "compileCommands": "${workspaceFolder}/motor_control_apm32/app/build-gcc/compile_commands.json",
+            "compileCommands": [
+                "${workspaceFolder}/motor_control_apm32/app/build-gcc/compile_commands.json"
+            ],
             "compilerPath": "arm-none-eabi-gcc",
             "cStandard": "gnu11",
             "cppStandard": "gnu++17",
             "intelliSenseMode": "linux-gcc-arm",
+            "includePath": [
+                "${workspaceFolder}/motor_control_apm32/app/Include",
+                "${workspaceFolder}/motor_control_apm32/common",
+                "${workspaceFolder}/motor_control_apm32/app/Libraries/APM32F10x_StdPeriphDriver/inc",
+                "${workspaceFolder}/motor_control_apm32/app/Libraries/CMSIS/Include",
+                "${workspaceFolder}/motor_control_apm32/app/Libraries/Device/Geehy/APM32F10x/Include",
+                "${workspaceFolder}/ble_esp32/main/hal",
+                "${workspaceFolder}/ble_esp32/main/app"
+            ],
             "defines": [
                 "APM32F103xB",
                 "USE_STDPERIPH_DRIVER",
                 "HSE_VALUE=8000000U"
             ]
+        },
+        {
+            "name": "ESP32C3",
+            "compileCommands": [
+                "${workspaceFolder}/ble_esp32/build/compile_commands.json"
+            ],
+            "compilerPath": "C:/Espressif/tools/esp-clang/esp-20.1.1_20250829/esp-clang/bin/clang.exe",
+            "cStandard": "gnu17",
+            "cppStandard": "gnu++23",
+            "intelliSenseMode": "linux-gcc-arm",
+            "includePath": [
+                "${workspaceFolder}/ble_esp32/main",
+                "${workspaceFolder}/ble_esp32/main/hal",
+                "${workspaceFolder}/ble_esp32/main/app",
+                "${workspaceFolder}/ble_esp32/main/config",
+                "${workspaceFolder}/ble_esp32/build/config"
+            ],
+            "defines": [],
+            "configurationProvider": "ms-vscode.cmake-tools"
         }
     ],
     "version": 4
