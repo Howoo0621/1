@@ -1,0 +1,372 @@
+{
+	"fileName": "PCB_PCB_APM32_DRV8876_V1.3_2026-06-15",
+	"language": "zh-hans",
+	"pageSet": "paged",
+	"needMenu": true,
+	"needAnnot": false,
+	"onlyShowStroke": false,
+	"customPage": [
+		{
+			"checked": true,
+			"name": "顶面自动位号图",
+			"layer": [],
+			"object": [],
+			"pageNo": 1,
+			"colorType": "Full Color",
+			"specialFlag": "Top Auto Designator Placement",
+			"background": null
+		},
+		{
+			"checked": true,
+			"name": "底面自动位号图",
+			"layer": [],
+			"object": [],
+			"pageNo": 2,
+			"colorType": "Full Color",
+			"specialFlag": "Bottom Auto Designator Placement",
+			"background": null
+		},
+		{
+			"checked": true,
+			"name": "BOM",
+			"layer": [],
+			"object": [],
+			"pageNo": 3,
+			"colorType": "Black on White",
+			"specialFlag": "BOM",
+			"bomInfo": {
+				"boardName": "Board1",
+				"selectedId": "f79110ce5f389426",
+				"ev": "pcb",
+				"filterRules": [
+					{
+						"attr": "Add into BOM",
+						"rule": "no",
+						"checked": true,
+						"isForbidDel": true,
+						"selected": false
+					},
+					{
+						"attr": "Convert to PCB",
+						"rule": "no",
+						"checked": false,
+						"isForbidDel": true,
+						"selected": false
+					}
+				],
+				"tableAttrKeys": [
+					{
+						"title": "No.",
+						"value": "Number",
+						"order": 0,
+						"key": 0,
+						"orderWeight": 10
+					},
+					{
+						"title": "Quantity",
+						"value": "Quantity",
+						"order": 0,
+						"key": 0,
+						"orderWeight": 9
+					},
+					{
+						"title": "Comment",
+						"value": "Comment",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 8
+					},
+					{
+						"title": "Designator",
+						"value": "Designator",
+						"order": 1,
+						"key": 2,
+						"orderWeight": 7
+					},
+					{
+						"title": "Footprint",
+						"value": "Footprint",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 6
+					},
+					{
+						"title": "Value",
+						"value": "Value",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 5
+					},
+					{
+						"title": "Manufacturer Part",
+						"value": "Manufacturer Part",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 4
+					},
+					{
+						"title": "Manufacturer",
+						"value": "Manufacturer",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 3
+					},
+					{
+						"title": "Supplier Part",
+						"value": "Supplier Part",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 2
+					},
+					{
+						"title": "Supplier",
+						"value": "Supplier",
+						"order": 0,
+						"key": 1,
+						"orderWeight": 1
+					}
+				]
+			},
+			"background": null
+		},
+		{
+			"checked": true,
+			"name": "装配图顶层",
+			"layer": [
+				{
+					"layerId": 1,
+					"isMirror": false,
+					"transparency": 80,
+					"checked": true,
+					"layerName": "Top Layer",
+					"color": "#ff0000"
+				},
+				{
+					"layerId": 3,
+					"isMirror": false,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Top Silkscreen Layer",
+					"color": "#ffcc00"
+				},
+				{
+					"layerId": 11,
+					"isMirror": false,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Board Outline Layer",
+					"color": "#ff00ff"
+				},
+				{
+					"layerId": 47,
+					"isMirror": false,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Hole Layer",
+					"color": "#222222"
+				}
+			],
+			"object": [
+				"NotAddIntoBomWithNcMark",
+				"NotAddIntoBomWithXMark",
+				"ThroughHoleTopPad",
+				"ThroughHoleBottomPad",
+				"ThroughHoleMultiPad",
+				"ThroughHoleComponentProperty",
+				"ThroughHoleComponentSilkscreen",
+				"SurfaceMountTopPad",
+				"SurfaceMountBottomPad",
+				"SurfaceMountComponentProperty",
+				"SurfaceMountComponentSilkscreen",
+				"IsolatedTopPad",
+				"IsolatedBottomPad",
+				"IsolatedMultiPad",
+				"Via",
+				"PadDrill",
+				"ViaDrill",
+				"Track",
+				"Text",
+				"Image",
+				"Dimension",
+				"BoardOutline",
+				"BoardCutout",
+				"CopperOutline",
+				"CopperFilled",
+				"TearDrop",
+				"SolidRegion",
+				"ProhibitedRegion",
+				"FPCStiffener",
+				"Line",
+				"PlaneZone",
+				"Shell_Outline",
+				"Shell_ScrewPillar",
+				"Shell_SideDatumLine",
+				"Shell_SideSlotRegion",
+				"Shell_TopBottomSlotRegion",
+				"Shell_SideEntity",
+				"Shell_TopBottomEntity"
+			],
+			"pageNo": 4,
+			"colorType": "Full Color",
+			"background": {
+				"checked": true,
+				"color": "#FFFFFF"
+			},
+			"objectColor": {
+				"NotAddIntoBomWithNcMark": "#FF0000",
+				"NotAddIntoBomWithXMark": "#FF0000"
+			}
+		},
+		{
+			"checked": true,
+			"name": "装配图底层",
+			"layer": [
+				{
+					"layerId": 2,
+					"isMirror": true,
+					"transparency": 80,
+					"checked": true,
+					"layerName": "Bottom Layer",
+					"color": "#0000ff"
+				},
+				{
+					"layerId": 4,
+					"isMirror": true,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Bottom Silkscreen Layer",
+					"color": "#66cc33"
+				},
+				{
+					"layerId": 11,
+					"isMirror": true,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Board Outline Layer",
+					"color": "#ff00ff"
+				},
+				{
+					"layerId": 47,
+					"isMirror": true,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Hole Layer",
+					"color": "#222222"
+				}
+			],
+			"object": [
+				"NotAddIntoBomWithNcMark",
+				"NotAddIntoBomWithXMark",
+				"ThroughHoleTopPad",
+				"ThroughHoleBottomPad",
+				"ThroughHoleMultiPad",
+				"ThroughHoleComponentProperty",
+				"ThroughHoleComponentSilkscreen",
+				"SurfaceMountTopPad",
+				"SurfaceMountBottomPad",
+				"SurfaceMountComponentProperty",
+				"SurfaceMountComponentSilkscreen",
+				"IsolatedTopPad",
+				"IsolatedBottomPad",
+				"IsolatedMultiPad",
+				"Via",
+				"PadDrill",
+				"ViaDrill",
+				"Track",
+				"Text",
+				"Image",
+				"Dimension",
+				"BoardOutline",
+				"BoardCutout",
+				"CopperOutline",
+				"CopperFilled",
+				"TearDrop",
+				"SolidRegion",
+				"ProhibitedRegion",
+				"FPCStiffener",
+				"Line",
+				"PlaneZone",
+				"Shell_Outline",
+				"Shell_ScrewPillar",
+				"Shell_SideDatumLine",
+				"Shell_SideSlotRegion",
+				"Shell_TopBottomSlotRegion",
+				"Shell_SideEntity",
+				"Shell_TopBottomEntity"
+			],
+			"pageNo": 5,
+			"colorType": "Full Color",
+			"background": {
+				"checked": true,
+				"color": "#FFFFFF"
+			},
+			"objectColor": {
+				"NotAddIntoBomWithNcMark": "#FF0000",
+				"NotAddIntoBomWithXMark": "#FF0000"
+			}
+		},
+		{
+			"checked": true,
+			"name": "钻孔图",
+			"layer": [
+				{
+					"layerId": 56,
+					"isMirror": false,
+					"transparency": 0,
+					"checked": true,
+					"layerName": "Drill Drawing Layer",
+					"color": "#008080"
+				}
+			],
+			"object": [
+				"ThroughHoleTopPad",
+				"ThroughHoleBottomPad",
+				"ThroughHoleMultiPad",
+				"ThroughHoleComponentProperty",
+				"ThroughHoleComponentSilkscreen",
+				"SurfaceMountTopPad",
+				"SurfaceMountBottomPad",
+				"SurfaceMountComponentProperty",
+				"SurfaceMountComponentSilkscreen",
+				"IsolatedTopPad",
+				"IsolatedBottomPad",
+				"IsolatedMultiPad",
+				"Via",
+				"PadDrill",
+				"ViaDrill",
+				"Track",
+				"Text",
+				"Image",
+				"Dimension",
+				"BoardOutline",
+				"BoardCutout",
+				"CopperOutline",
+				"CopperFilled",
+				"TearDrop",
+				"SolidRegion",
+				"ProhibitedRegion",
+				"FPCStiffener",
+				"Line",
+				"PlaneZone",
+				"Shell_Outline",
+				"Shell_ScrewPillar",
+				"Shell_SideDatumLine",
+				"Shell_SideSlotRegion",
+				"Shell_TopBottomSlotRegion",
+				"Shell_SideEntity",
+				"Shell_TopBottomEntity"
+			],
+			"pageNo": 6,
+			"colorType": "Black on White",
+			"background": {
+				"checked": true,
+				"color": "#FFFFFF"
+			},
+			"objectColor": {
+				"NotAddIntoBomWithNcMark": "#FF0000",
+				"NotAddIntoBomWithXMark": "#FF0000"
+			}
+		}
+	],
+	"rangeText": "PCB_APM32_DRV8876_V1.3"
+}
