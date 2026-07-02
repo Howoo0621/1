@@ -19,11 +19,13 @@ typedef struct
     int16_t actual_pwm;
 
     uint16_t stall_counter;
+    float stall_anchor_angle;
     uint32_t timeout_counter;
     int min_pwm;
     int timeout_ms;
 
     uint16_t startup_counter;
+    uint16_t kick_counter;
     bool is_startup_phase;
     float last_angle;
     float profile_angle;

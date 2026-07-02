@@ -93,6 +93,13 @@ class MasterConsole:
                 lines.append(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
         return lines
 
+    def readline(self) -> str | None:
+        """Read one decoded line (without the trailing EOL), or None on timeout."""
+        raw = self._ser.readline()
+        if not raw:
+            return None
+        return raw.decode("utf-8", errors="replace").rstrip("\r\n")
+
     def wait_for(self, pattern: str, *, timeout: float = 6.0) -> str | None:
         """Read lines until one matches ``pattern`` (regex). Returns it or None."""
         rx = re.compile(pattern)
@@ -105,6 +112,29 @@ class MasterConsole:
             if rx.search(line):
                 return line
         return None
+
+    def wait_for_timed(self, pattern: str, *,
+                       timeout: float = 6.0) -> tuple[str | None, float]:
+        """Like ``wait_for`` but also returns the elapsed seconds to the match."""
+        start = time.monotonic()
+        line = self.wait_for(pattern, timeout=timeout)
+        return line, time.monotonic() - start
+
+    def collect_matches(self, pattern: str, *, count: int,
+                        timeout: float) -> list[tuple[float, str]]:
+        """Collect up to ``count`` lines matching ``pattern``, each stamped with
+        its arrival time (``time.monotonic``). Stops early once ``count`` reached."""
+        rx = re.compile(pattern)
+        end = time.monotonic() + timeout
+        out: list[tuple[float, str]] = []
+        while time.monotonic() < end and len(out) < count:
+            raw = self._ser.readline()
+            if not raw:
+                continue
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if rx.search(line):
+                out.append((time.monotonic(), line))
+        return out
 
     def send(self, line: str) -> None:
         self._ser.reset_input_buffer()

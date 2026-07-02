@@ -1,7 +1,7 @@
 """One-shot CAN-path rotor validation for the single connected node.
 
 Drives a SMALL bounded position move via the CAN_CTRL command path
-(the same path tests/python/hil_motor/test_can.py exercises), then returns to the
+(the same path tests/integration/hil_motor/test_can.py exercises), then returns to the
 start angle. Bounded to the calibrated operating range and a small
 delta so it is validation-only. NOT a pytest test — run directly.
 """

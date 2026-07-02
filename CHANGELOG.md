@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     (default ON; OFF restores the standalone `0x08000000` image).
   - Tooling: `tools/ota_flash.py` (host XMODEM-1K sender) and
     `tools/flash_bootloader_and_app.command` (one-shot SWD install). See
-    `docs/FIRMWARE_OVER_CAN.md`.
+    `docs/esp32c3-apm32f103_firmware_specs.md` §11 (architecture) and `README.md` (operator runbook).
   - Not yet hardware-validated end-to-end in this dev environment (no CAN
     interface on the build host; master not flashable here). Builds + host tests
     pass; validate the boot→app jump and a real transfer on hardware.
@@ -74,7 +74,7 @@ every target across the operating window), stall protection confirmed.
 - **Hardware-in-the-loop test suite** (`tests/hil/`, pytest over UART) and an
   optional UART command shell (`test_shell.c`, compiled only with
   `-DBUILD_TEST_FIRMWARE=ON`) with interrupt-driven RX.
-- Documentation: `README.md`, `docs/DEV_ENV.md`, `docs/TESTING.md`.
+- Documentation: `README.md` (setup/build/flash/test), `docs/esp32c3-apm32f103_firmware_specs.md` (technical reference).
 
 ### Fixed
 - **ADC current conversion was off by ×1000** — `AdcServiceReadMotorCurrentMilliAmp()`

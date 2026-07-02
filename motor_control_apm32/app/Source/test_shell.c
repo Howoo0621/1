@@ -23,10 +23,13 @@
  *   floating point on the wire. e.g. 4500 -> 45.00 deg.
  */
 
+//#define TEST_BUILD 
+
 #ifdef TEST_BUILD
 
 #include "test_shell.h"
 #include "app_config.h"
+#include "adc_service.h"
 #include "can_service.h"
 #include "motor_controller.h"
 #include "control_protection.h"
@@ -187,6 +190,7 @@ static void cmd_status(void)
 {
     float angle = 0.0f;
     uint16_t raw = Mt6701GetLastRawCount();
+    uint16_t ipropi_raw = AdcServiceReadIpropiRaw();
     (void)Mt6701ReadAngleDeg(&angle);
 
     ts_reply_begin();
@@ -204,6 +208,18 @@ static void cmd_status(void)
     ts_put_kv_u("raw",         (uint32_t)raw);
     ts_put_kv_u("calib_ok",    Mt6701AngleMapIsValid());
     ts_put_kv_u("sensor_err",  Mt6701GetErrorCount());
+    /* M12 current sampling: report both the raw IPROPI ADC count and the
+     * firmware's milliamp conversion so the host can compare against a
+     * bench multimeter and re-derive the scaling if needed. */
+    ts_put_kv_u("ipropi_raw",  (uint32_t)ipropi_raw);
+    ts_put_kv_u("current_ma",  AdcServiceReadMotorCurrentMilliAmp());
+    /* M11 calibration persistence: expose the stored MT6701 limit map (raw
+     * endpoint angles + span, centi-degrees) so the host can confirm the map
+     * survives a power cycle with identical values (i.e. the CRC-checked Flash
+     * record reloaded). cal_span_x100 == 0 when no valid map is loaded. */
+    ts_put_kv_i("cal_min_x100",  (int32_t)(Mt6701GetRawAtMinDeg() * 100.0f));
+    ts_put_kv_i("cal_max_x100",  (int32_t)(Mt6701GetRawAtMaxDeg() * 100.0f));
+    ts_put_kv_i("cal_span_x100", (int32_t)(Mt6701GetRawSpanDeg() * 100.0f));
     ts_reply_end();
 }
 

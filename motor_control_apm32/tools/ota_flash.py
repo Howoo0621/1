@@ -21,7 +21,7 @@ Usage:
     ota_flash.py --port ... --node 2 --bootloader dc_motor_bootloader.bin
 
 Flashing the whole bus is a loop over --node; see the operator runbook
-docs/FLASHING_ALL_BOARDS_OVER_CAN.md.
+in README.md (OTA firmware update over CAN).
 
 Notes:
   * The APPLICATION .bin must be built with WITH_BOOTLOADER=ON (linked at
