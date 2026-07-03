@@ -5,6 +5,7 @@
 #include "hal_system.h"
 #include "hal_ble.h"
 #include "ble_message.h"
+#include "enum_manager.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +33,12 @@
 #define OTA_NODE_MAX        6u
 #define OTA_NODE_BROADCAST  0xFFu
 #define CAN_CONFIG_BROADCAST_TARGET 0x00u
+#define OTA_BROADCAST_BOOT_WAIT_MS     8000u
+#define OTA_BROADCAST_REBOOT_REPEATS      3u
+#define OTA_BROADCAST_REBOOT_GAP_MS     120u
+#define OTA_BROADCAST_START_REPEATS       3u
+#define OTA_BROADCAST_START_ACK_MS     1200u
+#define OTA_BROADCAST_START_SETTLE_MS   800u
 
 /* CONFIG ext-cmd that reboots a running app into its bootloader. Must match
  * CAN_CONFIG_CMD_REBOOT_BOOTLOADER in the slave's app_config.h. */
@@ -154,6 +161,23 @@ static bool wait_for_ack(uint8_t op, uint8_t next_seq, uint32_t timeout_ms)
     return false;
 }
 
+static bool wait_for_ack_window(uint8_t op, uint8_t next_seq, uint32_t timeout_ms)
+{
+    bool saw_ack = false;
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+    while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 50);
+        if (n >= 3 && resp[0] == OTA_ST_ACK && resp[1] == op && resp[2] == next_seq) {
+            saw_ack = true;
+        }
+        if (n >= 2 && resp[0] == OTA_ST_NAK && resp[1] == op) {
+            return false;
+        }
+    }
+    return saw_ack;
+}
+
 static int wait_for_done(uint32_t timeout_ms)
 {
     uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
@@ -182,6 +206,18 @@ static void reboot_target(uint8_t node)
     f[1] = ota_config_target_for_app_ota(node);
     f[4] = CAN_CONFIG_CMD_REBOOT_BOOTLOADER;
     hal_can_send(MASTER_CAN_ID, f, 8, 20);
+}
+
+static void reboot_target_robust(uint8_t node)
+{
+    unsigned repeats = ota_node_is_broadcast(node) ? OTA_BROADCAST_REBOOT_REPEATS : 1u;
+
+    for (unsigned i = 0; i < repeats; i++) {
+        reboot_target(node);
+        if (i + 1u < repeats) {
+            hal_delay_ms(OTA_BROADCAST_REBOOT_GAP_MS);
+        }
+    }
 }
 
 /* Put the running app on `node` into bootloader-receive mode (CONFIG ext 0xB2)
@@ -214,19 +250,63 @@ static bool wait_for_bootloader(uint8_t node, uint32_t timeout_ms)
     return false;
 }
 
+static bool wait_for_bootloader_mask(uint8_t mask, uint32_t timeout_ms)
+{
+    uint8_t seen = 0;
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+
+    while ((mask & (uint8_t)~seen) != 0u &&
+           (int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        for (uint8_t id = OTA_NODE_MIN; id <= OTA_NODE_MAX; id++) {
+            uint8_t bit = (uint8_t)(1u << (id - 1u));
+            if ((mask & bit) == 0u || (seen & bit) != 0u) {
+                continue;
+            }
+
+            uint8_t ping[2] = { OTA_OP_PING, id };
+            can_send_req(ping, 2);
+
+            uint8_t resp[8];
+            int n = can_wait_resp(resp, 120);
+            if (n >= 2 && resp[0] == OTA_ST_PONG &&
+                resp[1] >= OTA_NODE_MIN && resp[1] <= OTA_NODE_MAX) {
+                seen |= (uint8_t)(1u << (resp[1] - 1u));
+                ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"boot_seen\",\"mask\":%u}\n",
+                             (unsigned)seen);
+            }
+        }
+    }
+
+    return (mask & (uint8_t)~seen) == 0u;
+}
+
 /* START: announce image size, erase remote app region. Retried. */
 static bool ota_start(uint8_t node, uint32_t size)
 {
-    for (int retry = 0; retry < 5; retry++) {
+    int retries = ota_node_is_broadcast(node) ? OTA_BROADCAST_START_REPEATS : 5;
+    uint32_t ack_timeout = ota_node_is_broadcast(node) ? OTA_BROADCAST_START_ACK_MS : 1000u;
+    bool saw_ack = false;
+
+    for (int retry = 0; retry < retries; retry++) {
         uint8_t f[6] = { OTA_OP_START, node,
                          (uint8_t)size, (uint8_t)(size >> 8),
                          (uint8_t)(size >> 16), (uint8_t)(size >> 24) };
         can_send_req(f, 6);
-        if (wait_for_ack(OTA_OP_START, 0u, 1000)) {  /* erase can take a while */
-            return true;
+        bool acked = ota_node_is_broadcast(node)
+                     ? wait_for_ack_window(OTA_OP_START, 0u, ack_timeout)
+                     : wait_for_ack(OTA_OP_START, 0u, ack_timeout);
+        if (acked) {  /* erase can take a while */
+            saw_ack = true;
+            if (!ota_node_is_broadcast(node)) {
+                return true;
+            }
         }
     }
-    return false;
+
+    if (saw_ack && ota_node_is_broadcast(node)) {
+        hal_delay_ms(OTA_BROADCAST_START_SETTLE_MS);
+    }
+    return saw_ack;
 }
 
 /* Send one DATA frame (up to 6 bytes) and wait for its ACK; stop-and-wait
@@ -424,6 +504,7 @@ bool ota_try_handle_command(const char *line)
 {
     unsigned node = 0, size = 0;
     unsigned long crc = 0;
+    uint8_t expected_mask = 0;
 
     if (strncmp(line, "OTA,", 4) != 0) {
         return false;
@@ -432,6 +513,9 @@ bool ota_try_handle_command(const char *line)
         !ota_node_is_app_target(node) || size == 0) {
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"usage: OTA,<node>,<size>,<crc32hex> (node 1-6 or 255 broadcast)\"}\n");
         return true;
+    }
+    if (node == OTA_NODE_BROADCAST) {
+        expected_mask = enum_manager_present_mask();
     }
 
     /* Claim the UART + CAN bus for the whole transaction: from here until we
@@ -443,8 +527,14 @@ bool ota_try_handle_command(const char *line)
     s_ota_active = true;
     ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"start\",\"id\":%u,\"size\":%u}\n", node, size);
 
-    reboot_target((uint8_t)node);
-    if (!wait_for_bootloader((uint8_t)node, 5000)) {
+    reboot_target_robust((uint8_t)node);
+    if (node == OTA_NODE_BROADCAST && expected_mask != 0u) {
+        if (!wait_for_bootloader_mask(expected_mask, OTA_BROADCAST_BOOT_WAIT_MS)) {
+            s_ota_active = false;
+            ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"not all enumerated nodes entered bootloader\"}\n");
+            return true;
+        }
+    } else if (!wait_for_bootloader((uint8_t)node, 5000)) {
         s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"target did not enter bootloader\"}\n");
         return true;

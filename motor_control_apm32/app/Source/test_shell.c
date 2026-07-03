@@ -40,6 +40,7 @@
 #include "node_id.h"
 #include "apm32f10x_gpio.h"
 #include "apm32f10x_usart.h"
+#include "apm32f10x.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -324,6 +325,16 @@ static void cmd_id(void)
     ts_reply_end();
 }
 
+static void cmd_reset(void)
+{
+    volatile uint32_t drain;
+
+    ts_ok("RESET");
+    for (drain = 0U; drain < 400000U; drain++) { }
+    NVIC_SystemReset();
+    for (;;) { }
+}
+
 static void cmd_can_ctrl(char *args)
 {
     int32_t angle_x100 = 0, value = 0;
@@ -396,7 +407,7 @@ static void cmd_help(void)
 {
     ts_reply_begin();
     ts_puts("commands: PING STATUS MOVE MOVE_SPEED STOP CALIB FAULT_CLR "
-            "CAN_QUERY CAN_ESTOP CAN_CTRL CAN_CFG ID HIGHT1 HIGHT2 HIGHT3 HELP");
+            "CAN_QUERY CAN_ESTOP CAN_CTRL CAN_CFG ID RESET HIGHT1 HIGHT2 HIGHT3 HELP");
     ts_reply_end();
 }
 
@@ -424,6 +435,7 @@ static void dispatch(char *line)
     else if (strcmp(verb, "CAN_CTRL")   == 0) { cmd_can_ctrl(p); }
     else if (strcmp(verb, "CAN_CFG")    == 0) { cmd_can_cfg(p); }
     else if (strcmp(verb, "ID")          == 0) { cmd_id(); }
+    else if (strcmp(verb, "RESET")       == 0) { cmd_reset(); }
     else if (strcmp(verb, "HIGHT1")     == 0) { cmd_gpio_high(BOARD_PWM_PH_PIN, "PB0 high"); }
     else if (strcmp(verb, "HIGHT2")     == 0) { cmd_gpio_high(BOARD_PWM_EN_PIN, "PB1 high"); }
     else if (strcmp(verb, "HIGHT3")     == 0) { cmd_gpio_pulse_low(BOARD_LED_PIN, "PB2 low 1s"); }

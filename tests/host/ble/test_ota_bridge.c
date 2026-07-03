@@ -201,6 +201,7 @@ static uint8_t  g_last_config_target;
 static uint8_t  g_last_ping_node;
 static uint8_t  g_last_start_node;
 static bool     g_duplicate_responses;
+static uint8_t  g_present_mask;
 static char     g_last_msg[160];
 
 static void queue_can_response(const uint8_t *resp, uint8_t n)
@@ -277,9 +278,14 @@ int hal_uart_write(const uint8_t *data, int len)
 /* Monotonic on every call so the master's deadline loops always progress
  * (a path with no CAN response eventually times out instead of spinning). */
 uint32_t hal_system_get_tick_ms(void) { return g_tick++; }
-void     hal_delay_ms(uint32_t ms)    { (void)ms; }
+void     hal_delay_ms(uint32_t ms)    { g_tick += ms; }
 
 bool hal_ble_send(const uint8_t *data, uint16_t len) { (void)data; (void)len; return true; }
+
+uint8_t enum_manager_present_mask(void)
+{
+    return g_present_mask;
+}
 
 void ble_message_send(const char *msg)
 {
@@ -347,6 +353,7 @@ static void reset_world(uint32_t size)
     g_last_ping_node = 0xEEu;
     g_last_start_node = 0xEEu;
     g_duplicate_responses = false;
+    g_present_mask = 0u;
     g_last_msg[0] = '\0';
 
     s_img = g_img;
@@ -376,6 +383,9 @@ static void run_transfer_node(uint32_t size, bool is_bl, unsigned command_node,
     fill_pattern(g_img, size);
     reset_world(size);
     g_duplicate_responses = duplicate_responses;
+    if (command_node == APP_BROADCAST_NODE) {
+        g_present_mask = (uint8_t)(1u << (TEST_NODE - 1u));
+    }
 
     uint32_t crc = crc32_image(g_img, size);
     char line[80];
@@ -400,8 +410,10 @@ static void run_transfer_node(uint32_t size, bool is_bl, unsigned command_node,
         (command_node == APP_BROADCAST_NODE) ? CAN_CONFIG_BROADCAST_TARGET : (uint8_t)command_node;
     snprintf(msg, sizeof(msg), "%s: CONFIG target byte is correct", label);
     CHECK(g_last_config_target == expected_config_target, msg);
+    uint8_t expected_ping_node =
+        (command_node == APP_BROADCAST_NODE) ? (uint8_t)TEST_NODE : (uint8_t)command_node;
     snprintf(msg, sizeof(msg), "%s: PING node byte is correct", label);
-    CHECK(g_last_ping_node == (uint8_t)command_node, msg);
+    CHECK(g_last_ping_node == expected_ping_node, msg);
     snprintf(msg, sizeof(msg), "%s: START node byte is correct", label);
     CHECK(g_last_start_node == (uint8_t)command_node, msg);
     snprintf(msg, sizeof(msg), "%s: slave received exactly size bytes", label);

@@ -19,6 +19,7 @@
 #include "apm32f10x_pmu.h"
 #include "apm32f10x_bakpr.h"
 #include "ota_layout.h"
+#include "string.h"
 
 #ifdef TEST_BUILD
 #include "test_shell.h"
@@ -26,6 +27,10 @@
 
 static motor_ctrl_t s_motor;
 static uint8_t s_sensorErrorReported = 0U;
+#ifndef TEST_BUILD
+static uint8_t s_debugCmdBuffer[64];
+static uint8_t s_debugCmdIndex = 0U;
+#endif
 
 static void DebugUartSendChar(char ch)
 {
@@ -209,6 +214,58 @@ static void DebugUartInit(void)
     DebugUartSendString("Debug UART started, USART1 PA9 TX, 115200 8N1");
     DebugUartSendLineEnd();
 }
+
+#ifndef TEST_BUILD
+static void DebugUartProcessRx(void)
+{
+    while (USART_ReadStatusFlag(USART1, USART_FLAG_RXBNE) != RESET)
+    {
+        uint16_t rxData = USART_RxData(USART1);
+        uint8_t ch = (uint8_t)(rxData & 0xFFU);
+        
+        /* 换行符标志命令完成 */
+        if (ch == '\r' || ch == '\n')
+        {
+            if (s_debugCmdIndex > 0U)
+            {
+                s_debugCmdBuffer[s_debugCmdIndex] = '\0';
+                
+                /* 处理 reset 命令 */
+                if ((strcmp((const char*)s_debugCmdBuffer, "reset") == 0) ||
+                    (strcmp((const char*)s_debugCmdBuffer, "RESET") == 0))
+                {
+                    DebugUartSendString("Executing AIRCR software reset (SYSRESETREQ)...");
+                    DebugUartSendLineEnd();
+                    volatile uint32_t drain;
+                    /* 等待 UART FIFO 发送完成 */
+                    for (drain = 0U; drain < 400000U; drain++) { }
+                    
+                    /* 写 AIRCR: VECTKEY=0x05FA (access key), SYSRESETREQ=1 (bit 2) */
+                    SCB->AIRCR = 0x05FA0004U;
+                    
+                    /* 芯片应立即复位，永不到达这里 */
+                    for (;;) { }
+                }
+                else
+                {
+                    DebugUartSendString("Unknown command: ");
+                    DebugUartSendString((const char*)s_debugCmdBuffer);
+                    DebugUartSendLineEnd();
+                }
+                
+                s_debugCmdIndex = 0U;
+            }
+            DebugUartSendLineEnd();
+        }
+        /* 可打印字符：缓冲 + 回显 */
+        else if (ch >= 32U && ch < 127U && s_debugCmdIndex < sizeof(s_debugCmdBuffer) - 1)
+        {
+            s_debugCmdBuffer[s_debugCmdIndex++] = ch;
+            DebugUartSendChar(ch);  /* 回显 */
+        }
+    }
+}
+#endif
 
 typedef enum
 {
@@ -728,6 +785,11 @@ static void RunControlLoop(void)
     static uint32_t debugPrintTimer = 0U;
     static uint8_t ledBlinkTimer = 0U;
     float nowAngle;
+
+#ifndef TEST_BUILD
+    /* Production UART fallback: TEST_BUILD uses test_shell's IRQ-driven parser. */
+    DebugUartProcessRx();
+#endif
 
 #ifdef TEST_BUILD
     /* Drain UART1 RX, dispatch any complete shell commands. Non-blocking. */
