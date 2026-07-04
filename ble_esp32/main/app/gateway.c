@@ -52,6 +52,12 @@
 #ifndef CAN_EVENT_CMD_CALIBRATION_RESULT
 #define CAN_EVENT_CMD_CALIBRATION_RESULT 0xA6
 #endif
+#ifndef CAN_EVENT_CMD_APP_VERSION
+#define CAN_EVENT_CMD_APP_VERSION 0xA8
+#endif
+#ifndef CAN_CONFIG_CMD_REPORT_VERSION
+#define CAN_CONFIG_CMD_REPORT_VERSION 0xB3
+#endif
 
 /** @brief Timestamp of the most recent valid motion command, used to reject expired or out-of-order commands. */
 static long long last_valid_timestamp = 0;
@@ -135,6 +141,7 @@ static void gateway_emit_calibration_limit(uint8_t motor_id, const char *directi
 static void gateway_emit_calibration_started_all(void);
 static void gateway_emit_calibrated(uint8_t motor_id, float reverse_raw, float forward_raw, float raw_span);
 static void handle_estop(void);
+static void handle_apm_version_query(const char *line);
 
 static float gateway_unpack_u16_x100(const uint8_t *bytes)
 {
@@ -460,6 +467,20 @@ void gateway_can_rx_handler(void)
 
         if (id >= (CAN_MOTOR_ID_BASE + 1) && id <= (CAN_MOTOR_ID_BASE + MOTOR_TOTAL_COUNT)) {
             uint8_t motor_id = (uint8_t)(id - CAN_MOTOR_ID_BASE);
+            if (len >= 4 && data[0] == CAN_EVENT_CMD_APP_VERSION) {
+                uint8_t with_bootloader = (len >= 5) ? data[4] : 0;
+                uint8_t test_build = (len >= 6) ? data[5] : 0;
+                ble_message_send_fmt("{\"motor\":\"DC\", \"id\":%u, "
+                                     "\"status\":\"apm_version\", "
+                                     "\"fw\":\"%u.%u.%u\", "
+                                     "\"major\":%u, \"minor\":%u, \"patch\":%u, "
+                                     "\"with_bootloader\":%u, \"test_build\":%u}\n",
+                                     motor_id,
+                                     (unsigned)data[1], (unsigned)data[2], (unsigned)data[3],
+                                     (unsigned)data[1], (unsigned)data[2], (unsigned)data[3],
+                                     (unsigned)with_bootloader, (unsigned)test_build);
+                continue;
+            }
             if (len >= 6 && data[0] == CAN_EVENT_CMD_CALIBRATION_LIMIT) {
                 float raw_angle = gateway_unpack_angle_x100(&data[2]);
                 uint16_t raw_count = 0;
@@ -915,6 +936,30 @@ static void handle_query(void)
     gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "broadcast_or_command");
 }
 
+static void handle_apm_version_query(const char *line)
+{
+    int target = 0;
+
+    if (sscanf(line, "APMVER,%d", &target) != 1) {
+        target = 0;
+    }
+    if (target < 0 || target > MOTOR_TOTAL_COUNT) {
+        ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"APMVER target out of range\"}\n");
+        return;
+    }
+
+    uint8_t data[8] = {0};
+    data[0] = 0x02;  /* CAN_CMD_CONFIG */
+    data[1] = (uint8_t)target;
+    data[4] = CAN_CONFIG_CMD_REPORT_VERSION;
+
+    bool ok = gateway_can_send_checked(MASTER_CAN_ID, data, 8, 20, "apm_version_query");
+    ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"apm_version_query\", "
+                         "\"target\":%d, \"present_mask\":%u, \"ok\":%s}\n",
+                         target, (unsigned)enum_manager_present_mask(),
+                         ok ? "true" : "false");
+}
+
 /**
  * @brief Handle the runtime configuration command and save it to persistent storage.
  *
@@ -1012,6 +1057,9 @@ void gateway_process_line(const char *line)
     /* Firmware-over-CAN update, then an XMODEM-1K transfer; runs synchronously
      * here. "OTABL," (bootloader region) is matched first because "OTA," is a
      * prefix of it. */
+    if (ota_try_handle_inject_command(line)) {
+        return;
+    }
     if (ota_try_handle_bootloader_command(line)) {
         return;
     }
@@ -1023,6 +1071,11 @@ void gateway_process_line(const char *line)
         const esp_app_desc_t *app_desc = esp_app_get_description();
         ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"version\", \"fw\":\"%s\"}\n",
                         app_desc->version);
+        return;
+    }
+
+    if (strncmp(line, "APMVER", 6) == 0) {
+        handle_apm_version_query(line);
         return;
     }
 

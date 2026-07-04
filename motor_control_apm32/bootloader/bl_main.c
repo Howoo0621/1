@@ -41,6 +41,7 @@
 extern void SystemClockConfig(void);   /* system_apm32f10x.c */
 
 #define BL_LISTEN_WINDOW_MS 300U
+#define BL_BROADCAST_RESP_SLOT_MS 6U
 
 /* ---------------------------------------------------------------- */
 /* Millisecond time base (polled SysTick, no interrupts)            */
@@ -65,6 +66,15 @@ static void bl_tick(void)
 }
 
 static uint32_t bl_millis(void) { return s_ms; }
+
+static void bl_delay_ms(uint32_t ms)
+{
+    uint32_t end = bl_millis() + ms;
+    while ((int32_t)(end - bl_millis()) > 0)
+    {
+        bl_tick();
+    }
+}
 
 /* ---------------------------------------------------------------- */
 /* Debug UART (USART1 PA9 @ 115200) — boot visibility on the monitor */
@@ -171,6 +181,20 @@ static void bl_can_send(const uint8_t *data, uint8_t len)
     for (i = 0U; i < len; i++) { tx.data[i] = data[i]; }
     for (; i < 8U; i++) { tx.data[i] = 0U; }
     (void)CAN_TxMessage(CAN1, &tx);
+}
+
+static void bl_can_send_ota_resp(const ota_ctx_t *ctx, const uint8_t *data, uint8_t len)
+{
+    if (len == 0U)
+    {
+        return;
+    }
+    if ((ctx->active_node == OTA_NODE_BROADCAST) &&
+        ((data[0] == OTA_ST_DONE) || (data[0] == OTA_ST_NAK)))
+    {
+        bl_delay_ms((uint32_t)ctx->my_node * BL_BROADCAST_RESP_SLOT_MS);
+    }
+    bl_can_send(data, len);
 }
 
 /* Returns 1 if an OTA request frame was received (motor frames ignored). */
@@ -327,7 +351,7 @@ int main(void)
             uint8_t n = ota_handle_frame(&ctx, req, rlen, resp, &jump);
 
             engaged = 1;            /* committed to OTA; never auto-jump now */
-            if (n != 0U) { bl_can_send(resp, n); }
+            if (n != 0U) { bl_can_send_ota_resp(&ctx, resp, n); }
 
             /* ---- OTA debug instrumentation (slave UART, PA9 @ 115200) ----
              * Progress every 1 KB shows how far the transfer got; a NAK print

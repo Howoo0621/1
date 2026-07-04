@@ -142,6 +142,12 @@
 /** @brief CAN event-frame extended command: node reports that a given direction reached its limit during calibration. */
 #define CAN_EVENT_CMD_CALIBRATION_LIMIT   0xA7
 
+/** @brief CAN event-frame extended command: node reports its APM32 app firmware version. */
+#define CAN_EVENT_CMD_APP_VERSION         0xA8
+
+/** @brief CAN config-frame extended command: request an APM32 app firmware version report. */
+#define CAN_CONFIG_CMD_REPORT_VERSION     0xB3
+
 /** @brief CAN id of the gateway/master, also used as the broadcast id to all slave nodes. */
 #define MASTER_CAN_ID           0x000u
 

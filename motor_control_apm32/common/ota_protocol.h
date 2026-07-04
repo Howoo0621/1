@@ -30,7 +30,7 @@ extern "C" {
 #define OTA_CAN_ID_RESP  0x7DEu   /* slave  -> master: ack / nak / pong      */
 
 /* Request opcodes — frame byte[0], master -> slave. */
-#define OTA_OP_START 0xA0u  /* [1]=node (0xFF=broadcast) [2..5]=size LE32     */
+#define OTA_OP_START 0xA0u  /* [1]=node [2..5]=size; v2 broadcast [6]=ack id  */
 #define OTA_OP_DATA  0xA1u  /* [1]=seq8 [2..7]=1..6 payload bytes             */
 #define OTA_OP_END   0xA2u  /* [1..4]=crc32 LE32 over the image bytes         */
 #define OTA_OP_GO    0xA3u  /* commit + jump to application                   */
@@ -38,9 +38,9 @@ extern "C" {
 
 /* Response status — frame byte[0], slave -> master. */
 #define OTA_ST_ACK   0x50u  /* [1]=acked op  [2]=next expected seq            */
-#define OTA_ST_NAK   0x51u  /* [1]=op  [2]=err code  [3]=expected seq         */
+#define OTA_ST_NAK   0x51u  /* [1]=op [2]=err [3]=expected seq [4]=node if v2 */
 #define OTA_ST_PONG  0x52u  /* [1]=node or 0xFF [2]=bl version [3]=state       */
-#define OTA_ST_DONE  0x53u  /* [1]=node or 0xFF; image verified and committed  */
+#define OTA_ST_DONE  0x53u  /* [1]=node; image verified and committed          */
 
 /* NAK error codes (resp byte[2]). */
 #define OTA_ERR_SEQ      1u  /* unexpected sequence number                    */
@@ -49,7 +49,7 @@ extern "C" {
 #define OTA_ERR_CRC      4u  /* final CRC mismatch                            */
 #define OTA_ERR_STATE    5u  /* opcode invalid in the current state           */
 
-#define OTA_BL_VERSION   1u
+#define OTA_BL_VERSION   2u
 #define OTA_NODE_BROADCAST 0xFFu
 
 /*
@@ -75,6 +75,7 @@ typedef struct {
     ota_flash_io_t io;
     uint8_t   my_node;
     uint8_t   active_node; /* node from START; 0xFF keeps broadcast replies identical */
+    uint8_t   ack_leader;  /* v2 broadcast: only this node ACKs successful frames */
     ota_state_t state;
     uint32_t  img_size;   /* announced by START                             */
     uint32_t  recv;       /* image bytes accepted so far                    */

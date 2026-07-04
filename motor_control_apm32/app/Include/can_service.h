@@ -38,5 +38,6 @@ void CanServiceCheckBusHealth(void);
 void CanServiceSendFeedback(const motor_ctrl_t *ctrl, uint8_t baseMode, uint8_t statusCode);
 void CanServiceSendCalibrationLimit(uint8_t direction, float angleDeg, uint16_t rawCount);
 void CanServiceSendCalibrationResult(uint8_t ok, float reverseRaw, float forwardRaw, float rawSpan);
+void CanServiceSendAppVersion(void);
 
 #endif /* CAN_SERVICE_H */

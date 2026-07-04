@@ -6,7 +6,7 @@
  * boards claim id 1 -> 1..6), 2-way collision random-keep, missing-board slot
  * free + refill, dropped-roll-call carry-over, and a stable steady state.
  */
-#include "minunit.h"s
+#include "minunit.h"
 #include "enum_logic.h"
 
 #include <string.h>
@@ -245,6 +245,43 @@ static void test_by_time_zero_tick_falls_back_to_arrival_order(void)
     CHECK(holds(&st, 3, 0xA1), "zero tick: latest arrival gets id 3");
 }
 
+/* Broadcast app OTA makes slaves reboot into the app with id=UNSET. They
+ * report id 0 on POLL; the master should match the old UID roster and assign
+ * each board back to its previous id without waiting for old holders to time
+ * out and without accepting a new OFFER collision. */
+static void test_by_time_unset_uid_rejoins_old_roster(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t initial[] = {
+        { 1, 0xA1, 10, 1060 },
+        { 2, 0xB2, 11, 1050 },
+        { 3, 0xC3, 12, 1040 },
+        { 4, 0xD4, 13, 1030 },
+        { 5, 0xE5, 14, 1020 },
+        { 6, 0xF6, 15, 1010 },
+    };
+    run_time(&st, initial, 6);
+
+    enum_obs_t rebooted[] = {
+        { 0, 0xA1, 20, 1060 },
+        { 0, 0xB2, 21, 1050 },
+        { 0, 0xC3, 22, 1040 },
+        { 0, 0xD4, 23, 1030 },
+        { 0, 0xE5, 24, 1020 },
+        { 0, 0xF6, 25, 1010 },
+    };
+    enum_plan_t p = run_time(&st, rebooted, 6);
+
+    CHECK(enum_logic_assigned_count(&st) == 6, "unset rejoin: roster remains full");
+    CHECK(p.offer_id == 0, "unset rejoin: no offer while old roster is present");
+    CHECK(p.num_assigns == 6, "unset rejoin: every id=0 node gets its old assign");
+    for (int id = 1; id <= 6; id++) {
+        CHECK(st.holder_uid[id] == initial[id - 1].uid, "unset rejoin: old UID keeps old id");
+        CHECK(p.assigns[id - 1].id == (uint8_t)id, "unset rejoin: assign id matches slot");
+        CHECK(p.assigns[id - 1].uid == initial[id - 1].uid, "unset rejoin: assign targets old UID");
+    }
+}
+
 int main(void)
 {
     printf("test_enum_logic\n");
@@ -259,5 +296,6 @@ int main(void)
     RUN(test_by_time_late_board_can_renumber_before_lock);
     RUN(test_by_time_equal_tick_falls_back_to_uid);
     RUN(test_by_time_zero_tick_falls_back_to_arrival_order);
+    RUN(test_by_time_unset_uid_rejoins_old_roster);
     return SUMMARY();
 }

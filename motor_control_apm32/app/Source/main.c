@@ -691,6 +691,11 @@ ProcessCanCommand(const CanCommandFrame_t *cmd)
                 CalibrationStart();
                 break;
             }
+            if (cmd->config_ext_cmd == CAN_CONFIG_CMD_REPORT_VERSION)
+            {
+                CanServiceSendAppVersion();
+                break;
+            }
             if ((cmd->config_pwm > 0U) && (cmd->config_pwm <= PWM_SPEED_LIMIT))
             {
                 s_motor.min_pwm = cmd->config_pwm;

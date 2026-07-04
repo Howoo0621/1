@@ -8,6 +8,18 @@
  * (see node_id.c / can_service.c); a slave boots UNSET and waits for it. */
 #define MY_MOTOR_ID 1U
 
+/* Application firmware version reported over CAN for OTA validation scripts.
+ * CMake builds may override these with -DAPM32_APP_VERSION_* values. */
+#ifndef APM32_APP_VERSION_MAJOR
+#define APM32_APP_VERSION_MAJOR 1U
+#endif
+#ifndef APM32_APP_VERSION_MINOR
+#define APM32_APP_VERSION_MINOR 0U
+#endif
+#ifndef APM32_APP_VERSION_PATCH
+#define APM32_APP_VERSION_PATCH 0U
+#endif
+
 /* ---- Master-driven node-id enumeration (slave side) -----------------------
  * The ESP32 master owns the id assignment; each APM32 slave is passive. A slave
  * boots UNSET (no id, ignores motor commands) and waits for the master:
@@ -97,6 +109,10 @@
 #define CAN_CONFIG_CMD_CALIBRATE 0xA5U
 #define CAN_EVENT_CMD_CALIBRATION_RESULT 0xA6U
 #define CAN_EVENT_CMD_CALIBRATION_LIMIT 0xA7U
+/* CONFIG ext-cmd/version event used by ESP32-side HIL scripts to verify that
+ * every online APM32 actually rebooted into the expected app image. */
+#define CAN_CONFIG_CMD_REPORT_VERSION 0xB3U
+#define CAN_EVENT_CMD_APP_VERSION 0xA8U
 /* CONFIG ext-cmd that reboots the node into the CAN bootloader for a
  * firmware-over-CAN update (sets the BKP magic, then SYSRESETREQ). */
 #define CAN_CONFIG_CMD_REBOOT_BOOTLOADER 0xB0U

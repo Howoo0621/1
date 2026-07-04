@@ -15,6 +15,7 @@
  * START shortly after the 0xB2 command and then streams steadily, so a multi-
  * second gap means the session died; bail out and let the app resume. */
 #define BU_INACTIVITY_TIMEOUT_MS 8000U
+#define BU_BROADCAST_RESP_SLOT_MS 6U
 
 /* ---------------------------------------------------------------- */
 /* Flash backend — targets the 16 KB bootloader region (0x08000000). */
@@ -82,6 +83,20 @@ static void bu_can_send(const uint8_t *data, uint8_t len)
     (void)CAN_TxMessage(CAN1, &tx);
 }
 
+static void bu_can_send_ota_resp(const ota_ctx_t *ctx, const uint8_t *data, uint8_t len)
+{
+    if (len == 0U)
+    {
+        return;
+    }
+    if ((ctx->active_node == OTA_NODE_BROADCAST) &&
+        ((data[0] == OTA_ST_DONE) || (data[0] == OTA_ST_NAK)))
+    {
+        SystemTickDelayMs((uint32_t)ctx->my_node * BU_BROADCAST_RESP_SLOT_MS);
+    }
+    bu_can_send(data, len);
+}
+
 /* Returns 1 if an OTA request frame (0x7DD) was received; ignores all other
  * traffic (motor frames, enum probes) so a busy bus does not derail us. */
 static int bu_can_recv(uint8_t *data, uint8_t *len)
@@ -147,7 +162,7 @@ void BootloaderUpdateReceive(void)
             int jump = 0;
             uint8_t n = ota_handle_frame(&ctx, req, rlen, resp, &jump);
 
-            if (n != 0U) { bu_can_send(resp, n); }
+            if (n != 0U) { bu_can_send_ota_resp(&ctx, resp, n); }
             deadline = SystemTickGetMs() + BU_INACTIVITY_TIMEOUT_MS;
 
             if (jump != 0)

@@ -94,15 +94,33 @@ def drain_json(ser, seconds: float):
             print("  master:", line.decode("utf-8", "replace"))
 
 
-def xmodem_send(ser, image: bytes):
+def xmodem_send(ser, image: bytes, abort_after_bytes: int = 0):
     """XMODEM-1K send. The receiver (master) initiates with 'C'."""
     # Wait for the receiver to request CRC mode.
     t0 = time.time()
+    prestart = b""
+    line_buf = bytearray()
     while True:
         c = ser.read(1)
-        if c and c[0] == CRC_C:
-            break
+        if c:
+            b = c[0]
+            if b == CRC_C and not line_buf:
+                break
+            prestart += c
+            if b in (ord("\n"), ord("\r")):
+                line = bytes(line_buf).strip()
+                line_buf.clear()
+                if line:
+                    text = line.decode("utf-8", "replace")
+                    if '"ota":"error"' in text or '"otabl":"error"' in text:
+                        raise RuntimeError(f"master refused transfer: {text}")
+            else:
+                line_buf.append(b)
         if time.time() - t0 > 15:
+            for line in prestart.split(b"\n"):
+                line = line.strip()
+                if line:
+                    print("  master:", line.decode("utf-8", "replace"))
             raise TimeoutError("master never sent 'C' (XMODEM start)")
 
     block = 1
@@ -135,6 +153,10 @@ def xmodem_send(ser, image: bytes):
         block += 1
         pct = 100 * pos // total
         print(f"\r  xmodem: {pos}/{total} bytes ({pct}%)", end="", flush=True)
+        if abort_after_bytes and pos >= abort_after_bytes:
+            ser.write(bytes([CAN, CAN]))
+            ser.flush()
+            raise IOError(f"aborted after {pos} bytes for fault injection")
 
     print()
     # End of transmission.
@@ -153,19 +175,23 @@ NODE_MAX = 6
 APP_BROADCAST_NODE = 255
 
 
-def flash_region(ser, prefix: str, node: int, image: bytes, label: str):
+def flash_region(ser, prefix: str, node: int, image: bytes, label: str,
+                 corrupt_end_crc: bool = False, abort_after_bytes: int = 0):
     """Run one region transfer: send the '<prefix>,...' header then XMODEM the
     image. prefix is 'OTA' (app) or 'OTABL' (bootloader). Exits on failure."""
     crc = binascii.crc32(image) & 0xFFFFFFFF
+    wire_crc = (crc ^ 0x00000001) if corrupt_end_crc else crc
     print(f"\n=== {label} ===")
     print(f"size   : {len(image)} bytes")
     print(f"crc32  : 0x{crc:08x}")
+    if corrupt_end_crc:
+        print(f"wire crc32 (intentional bad END CRC): 0x{wire_crc:08x}")
     print(f"node   : {node}")
 
     # Flush any partial line left by a prior aborted transfer, otherwise the
     # master may eat this header (see flush_master_line_buffer).
     flush_master_line_buffer(ser)
-    header = f"{prefix},{node},{len(image)},{crc:08x}\n"
+    header = f"{prefix},{node},{len(image)},{wire_crc:08x}\n"
     print(f"-> {header.strip()}")
     ser.write(header.encode())
     ser.flush()
@@ -173,7 +199,7 @@ def flash_region(ser, prefix: str, node: int, image: bytes, label: str):
     # The master prints a JSON 'start', enters update mode + pings the target,
     # then begins XMODEM (sends 'C'). xmodem_send waits for that 'C'.
     try:
-        xmodem_send(ser, image)
+        xmodem_send(ser, image, abort_after_bytes=abort_after_bytes)
     except Exception as e:
         print(f"\nTRANSFER FAILED ({label}): {e}")
         drain_json(ser, 1.0)
@@ -203,6 +229,10 @@ def main():
     ap.add_argument("--node", type=int, required=True,
                     help="target node id (1-6, or 255 for app broadcast)")
     ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--corrupt-end-crc", action="store_true",
+                    help="fault injection: put a wrong crc32 in the OTA header so END is NAKed")
+    ap.add_argument("--abort-after-bytes", type=int, default=0,
+                    help="fault injection: cancel XMODEM after at least this many image bytes were sent")
     args = ap.parse_args()
 
     app_path = args.app or args.image
@@ -215,6 +245,8 @@ def main():
         ap.error("node must be 1-6, or 255 for app broadcast")
     if boot_path and args.node == APP_BROADCAST_NODE:
         ap.error("node 255 is app-broadcast only; bootloader OTA must loop single nodes 1-6")
+    if args.abort_after_bytes < 0:
+        ap.error("--abort-after-bytes must be >= 0")
 
     app_image = read_bin(app_path, "application") if app_path else None
     boot_image = read_bin(boot_path, "bootloader") if boot_path else None
@@ -248,12 +280,16 @@ def main():
     # app + the old (still valid) bootloader — a safe state. Then flash the
     # BOOTLOADER, the only step with a brick window.
     if app_image is not None:
-        flash_region(ser, "OTA", args.node, app_image, f"application  {app_path}")
+        flash_region(ser, "OTA", args.node, app_image, f"application  {app_path}",
+                     corrupt_end_crc=args.corrupt_end_crc,
+                     abort_after_bytes=args.abort_after_bytes)
         if boot_image is not None:
             # Let the node finish jumping into the new app before phase B.
             time.sleep(2.0)
     if boot_image is not None:
-        flash_region(ser, "OTABL", args.node, boot_image, f"bootloader   {boot_path}")
+        flash_region(ser, "OTABL", args.node, boot_image, f"bootloader   {boot_path}",
+                     corrupt_end_crc=args.corrupt_end_crc,
+                     abort_after_bytes=args.abort_after_bytes)
 
     print("\ndone.")
 

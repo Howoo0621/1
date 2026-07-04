@@ -138,7 +138,9 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
         return false;
     }
 
-    /* Roll-call: a provisioned node answers with its id + uid.
+    /* Roll-call: every node answers with its current id + uid.  A freshly
+     * rebooted node is UNSET and reports id 0; the master can match the UID
+     * against its previous roster and assign the old id immediately.
      * The broadcast POLL also freezes the boot-time tick counter on every
      * node simultaneously, so the accumulated tick reflects power-on order. */
     if (rx->stdID == CAN_STD_ID_ENUM_POLL)
@@ -154,6 +156,10 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
         {
             CanServiceScheduleAck(myId);
         }
+        else
+        {
+            CanServiceScheduleAck(NODE_ID_UNSET);
+        }
         return true;
     }
 
@@ -165,6 +171,10 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
         if ((NodeIdGet() == NODE_ID_UNSET) &&
             (offered >= NODE_ID_MIN) && (offered <= NODE_ID_MAX))
         {
+            if ((s_ackPending != 0U) && (s_ackId == NODE_ID_UNSET))
+            {
+                return true;
+            }
             NodeIdSet(offered);
             CanServiceScheduleAck(offered);
         }
@@ -423,6 +433,29 @@ void CanServiceSendCalibrationResult(uint8_t ok, float reverseRaw, float forward
         CanPackU16X100(forwardRaw, &payload[4]);
         CanPackU16X100(rawSpan, &payload[6]);
     }
+
+    CanSendFrame(CAN_STD_ID_EVENT_BASE + (uint32_t)NodeIdGet(), payload, 8U);
+}
+
+void CanServiceSendAppVersion(void)
+{
+    uint8_t payload[8] = {0};
+
+    if (NodeIdGet() == NODE_ID_UNSET)
+    {
+        return;
+    }
+
+    payload[0] = CAN_EVENT_CMD_APP_VERSION;
+    payload[1] = (uint8_t)APM32_APP_VERSION_MAJOR;
+    payload[2] = (uint8_t)APM32_APP_VERSION_MINOR;
+    payload[3] = (uint8_t)APM32_APP_VERSION_PATCH;
+#ifdef WITH_BOOTLOADER
+    payload[4] = 1U;
+#endif
+#ifdef TEST_BUILD
+    payload[5] = 1U;
+#endif
 
     CanSendFrame(CAN_STD_ID_EVENT_BASE + (uint32_t)NodeIdGet(), payload, 8U);
 }

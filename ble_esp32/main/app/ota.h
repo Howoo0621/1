@@ -47,6 +47,14 @@ bool ota_try_handle_command(const char *line);
 bool ota_try_handle_bootloader_command(const char *line);
 
 /**
+ * @brief Test-only HIL fault injection command. Accepts
+ *        "OTAINJECT,drop_data,<seq>", "OTAINJECT,drop_ack,<seq>", or
+ *        "OTAINJECT,clear". The configured drop is consumed once by the next
+ *        CAN OTA DATA transfer and then clears itself.
+ */
+bool ota_try_handle_inject_command(const char *line);
+
+/**
  * @brief True while an OTA transfer is in progress.
  *
  * Other tasks MUST consult this and stay completely off the host UART and the

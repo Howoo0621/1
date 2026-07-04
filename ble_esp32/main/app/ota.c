@@ -32,6 +32,7 @@
 #define OTA_NODE_MIN        1u
 #define OTA_NODE_MAX        6u
 #define OTA_NODE_BROADCAST  0xFFu
+#define OTA_BL_VERSION_BCAST_ACK_LEADER 2u
 #define CAN_CONFIG_BROADCAST_TARGET 0x00u
 #define OTA_BROADCAST_BOOT_WAIT_MS     8000u
 #define OTA_BROADCAST_REBOOT_REPEATS      3u
@@ -39,6 +40,10 @@
 #define OTA_BROADCAST_START_REPEATS       3u
 #define OTA_BROADCAST_START_ACK_MS     1200u
 #define OTA_BROADCAST_START_SETTLE_MS   800u
+#define OTA_BROADCAST_GO_RETRIES          5u
+#define OTA_BROADCAST_GO_BURST            3u
+#define OTA_BROADCAST_GO_GAP_MS          80u
+#define OTA_BROADCAST_GO_PING_MS         90u
 
 /* CONFIG ext-cmd that reboots a running app into its bootloader. Must match
  * CAN_CONFIG_CMD_REBOOT_BOOTLOADER in the slave's app_config.h. */
@@ -69,6 +74,19 @@
  * bootloader's response frames). Volatile: read from other FreeRTOS tasks. */
 static volatile bool s_ota_active = false;
 
+typedef enum {
+    OTA_INJECT_NONE = 0,
+    OTA_INJECT_DROP_DATA,
+    OTA_INJECT_DROP_ACK
+} ota_inject_mode_t;
+
+static ota_inject_mode_t s_inject_mode = OTA_INJECT_NONE;
+static uint8_t s_inject_seq = 0;
+static uint8_t s_ota_expected_mask = 0;
+static uint8_t s_ota_done_mask = 0;
+static uint8_t s_ota_ack_leader = 0;
+static bool s_ota_broadcast_mode = false;
+
 bool ota_is_active(void)
 {
     return s_ota_active;
@@ -82,7 +100,7 @@ static void ble_only(const char *msg)
 
 static void ble_only_fmt(const char *fmt, ...)
 {
-    char buf[96];
+    char buf[192];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
@@ -105,6 +123,15 @@ static uint16_t crc16_ccitt(const uint8_t *data, int len)
 static void can_send_req(const uint8_t *data, uint8_t len)
 {
     hal_can_send(OTA_CAN_ID_REQ, data, len, 20);
+}
+
+static bool ota_inject_should_fire(ota_inject_mode_t mode, uint8_t seq)
+{
+    if (s_inject_mode == mode && s_inject_seq == seq) {
+        s_inject_mode = OTA_INJECT_NONE;
+        return true;
+    }
+    return false;
 }
 
 static bool ota_node_is_single(unsigned node)
@@ -161,21 +188,23 @@ static bool wait_for_ack(uint8_t op, uint8_t next_seq, uint32_t timeout_ms)
     return false;
 }
 
-static bool wait_for_ack_window(uint8_t op, uint8_t next_seq, uint32_t timeout_ms)
+static bool wait_for_broadcast_ack(uint8_t op, uint8_t next_seq, uint32_t timeout_ms)
 {
-    bool saw_ack = false;
     uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
     while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
         uint8_t resp[8];
         int n = can_wait_resp(resp, 50);
         if (n >= 3 && resp[0] == OTA_ST_ACK && resp[1] == op && resp[2] == next_seq) {
-            saw_ack = true;
+            return true;
         }
         if (n >= 2 && resp[0] == OTA_ST_NAK && resp[1] == op) {
+            uint8_t node = (n >= 5) ? resp[4] : 0;
+            ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"nak\",\"op\":%u,\"err\":%u,\"node\":%u}\n",
+                         (unsigned)op, (unsigned)((n >= 3) ? resp[2] : 0), (unsigned)node);
             return false;
         }
     }
-    return saw_ack;
+    return false;
 }
 
 static int wait_for_done(uint32_t timeout_ms)
@@ -191,6 +220,39 @@ static int wait_for_done(uint32_t timeout_ms)
             return -1;
         }
     }
+    return 0;
+}
+
+static int wait_for_broadcast_done(uint8_t expected_mask, uint32_t timeout_ms)
+{
+    uint8_t seen = s_ota_done_mask;
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+
+    while ((expected_mask & (uint8_t)~seen) != 0u &&
+           (int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        uint8_t resp[8];
+        int n = can_wait_resp(resp, 50);
+        if (n >= 2 && resp[0] == OTA_ST_DONE &&
+            resp[1] >= OTA_NODE_MIN && resp[1] <= OTA_NODE_MAX) {
+            seen |= (uint8_t)(1u << (resp[1] - 1u));
+            s_ota_done_mask = seen;
+            ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"done_seen\",\"mask\":%u}\n",
+                         (unsigned)seen);
+        }
+        if (n >= 2 && resp[0] == OTA_ST_NAK && resp[1] == OTA_OP_END) {
+            uint8_t node = (n >= 5) ? resp[4] : 0;
+            ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"end_nak\",\"err\":%u,\"node\":%u}\n",
+                         (unsigned)((n >= 3) ? resp[2] : 0), (unsigned)node);
+            return -1;
+        }
+    }
+
+    if ((expected_mask & (uint8_t)~seen) == 0u) {
+        return 1;
+    }
+
+    ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"done_missing\",\"expected\":%u,\"seen\":%u}\n",
+                 (unsigned)expected_mask, (unsigned)seen);
     return 0;
 }
 
@@ -250,9 +312,12 @@ static bool wait_for_bootloader(uint8_t node, uint32_t timeout_ms)
     return false;
 }
 
-static bool wait_for_bootloader_mask(uint8_t mask, uint32_t timeout_ms)
+static bool wait_for_bootloader_mask(uint8_t mask, uint32_t timeout_ms,
+                                     uint8_t *leader_out)
 {
     uint8_t seen = 0;
+    uint8_t v2_seen = 0;
+    uint8_t leader = 0;
     uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
 
     while ((mask & (uint8_t)~seen) != 0u &&
@@ -270,14 +335,90 @@ static bool wait_for_bootloader_mask(uint8_t mask, uint32_t timeout_ms)
             int n = can_wait_resp(resp, 120);
             if (n >= 2 && resp[0] == OTA_ST_PONG &&
                 resp[1] >= OTA_NODE_MIN && resp[1] <= OTA_NODE_MAX) {
-                seen |= (uint8_t)(1u << (resp[1] - 1u));
+                uint8_t pong_node = resp[1];
+                uint8_t bl_version = (n >= 3) ? resp[2] : 0;
+                uint8_t pong_bit = (uint8_t)(1u << (pong_node - 1u));
+                seen |= pong_bit;
+                if (bl_version >= OTA_BL_VERSION_BCAST_ACK_LEADER) {
+                    v2_seen |= pong_bit;
+                    if (leader == 0u || pong_node < leader) {
+                        leader = pong_node;
+                    }
+                }
                 ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"boot_seen\",\"mask\":%u}\n",
                              (unsigned)seen);
             }
         }
     }
 
-    return (mask & (uint8_t)~seen) == 0u;
+    if ((mask & (uint8_t)~seen) != 0u) {
+        return false;
+    }
+    if ((mask & (uint8_t)~v2_seen) != 0u) {
+        ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"broadcast OTA needs bootloader v2 on all nodes\",\"expected\":%u,\"v2_seen\":%u}\n",
+                     (unsigned)mask, (unsigned)v2_seen);
+        return false;
+    }
+    if (leader_out != NULL) {
+        *leader_out = leader;
+    }
+    return leader != 0u;
+}
+
+static bool scan_bootloader_mask(uint32_t timeout_ms, uint8_t *mask_out,
+                                 uint8_t *leader_out)
+{
+    uint8_t seen = 0;
+    uint8_t v2_seen = 0;
+    uint8_t leader = 0;
+    uint32_t deadline = hal_system_get_tick_ms() + timeout_ms;
+
+    while (seen != 0x3Fu &&
+           (int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+        for (uint8_t id = OTA_NODE_MIN; id <= OTA_NODE_MAX; id++) {
+            uint8_t bit = (uint8_t)(1u << (id - 1u));
+            if ((seen & bit) != 0u) {
+                continue;
+            }
+
+            uint8_t ping[2] = { OTA_OP_PING, id };
+            can_send_req(ping, 2);
+
+            uint8_t resp[8];
+            int n = can_wait_resp(resp, 120);
+            if (n >= 2 && resp[0] == OTA_ST_PONG &&
+                resp[1] >= OTA_NODE_MIN && resp[1] <= OTA_NODE_MAX) {
+                uint8_t pong_node = resp[1];
+                uint8_t bl_version = (n >= 3) ? resp[2] : 0;
+                uint8_t pong_bit = (uint8_t)(1u << (pong_node - 1u));
+                seen |= pong_bit;
+                if (bl_version >= OTA_BL_VERSION_BCAST_ACK_LEADER) {
+                    v2_seen |= pong_bit;
+                    if (leader == 0u || pong_node < leader) {
+                        leader = pong_node;
+                    }
+                }
+                ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"boot_scan\",\"mask\":%u,\"v2\":%u}\n",
+                             (unsigned)seen, (unsigned)v2_seen);
+            }
+        }
+    }
+
+    if (mask_out != NULL) {
+        *mask_out = seen;
+    }
+    if (leader_out != NULL) {
+        *leader_out = leader;
+    }
+    if (seen == 0u) {
+        return false;
+    }
+    if ((seen & (uint8_t)~v2_seen) != 0u) {
+        ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"broadcast OTA needs bootloader v2 on scanned nodes\",\"seen\":%u,\"v2_seen\":%u}\n",
+                     (unsigned)seen, (unsigned)v2_seen);
+        return false;
+    }
+    return leader != 0u;
 }
 
 /* START: announce image size, erase remote app region. Retried. */
@@ -285,28 +426,26 @@ static bool ota_start(uint8_t node, uint32_t size)
 {
     int retries = ota_node_is_broadcast(node) ? OTA_BROADCAST_START_REPEATS : 5;
     uint32_t ack_timeout = ota_node_is_broadcast(node) ? OTA_BROADCAST_START_ACK_MS : 1000u;
-    bool saw_ack = false;
 
     for (int retry = 0; retry < retries; retry++) {
-        uint8_t f[6] = { OTA_OP_START, node,
+        uint8_t f[7] = { OTA_OP_START, node,
                          (uint8_t)size, (uint8_t)(size >> 8),
-                         (uint8_t)(size >> 16), (uint8_t)(size >> 24) };
-        can_send_req(f, 6);
+                         (uint8_t)(size >> 16), (uint8_t)(size >> 24),
+                         s_ota_ack_leader };
+        uint8_t len = ota_node_is_broadcast(node) ? 7u : 6u;
+        can_send_req(f, len);
         bool acked = ota_node_is_broadcast(node)
-                     ? wait_for_ack_window(OTA_OP_START, 0u, ack_timeout)
+                     ? wait_for_broadcast_ack(OTA_OP_START, 0u, ack_timeout)
                      : wait_for_ack(OTA_OP_START, 0u, ack_timeout);
-        if (acked) {  /* erase can take a while */
-            saw_ack = true;
-            if (!ota_node_is_broadcast(node)) {
-                return true;
+        if (acked) {
+            if (ota_node_is_broadcast(node)) {
+                hal_delay_ms(OTA_BROADCAST_START_SETTLE_MS);
             }
+            return true;
         }
     }
 
-    if (saw_ack && ota_node_is_broadcast(node)) {
-        hal_delay_ms(OTA_BROADCAST_START_SETTLE_MS);
-    }
-    return saw_ack;
+    return false;
 }
 
 /* Send one DATA frame (up to 6 bytes) and wait for its ACK; stop-and-wait
@@ -318,9 +457,23 @@ static bool ota_data(uint8_t seq, const uint8_t *data, uint8_t n)
         f[0] = OTA_OP_DATA;
         f[1] = seq;
         memcpy(&f[2], data, n);
+
+        if (ota_inject_should_fire(OTA_INJECT_DROP_DATA, seq)) {
+            (void)wait_for_ack(OTA_OP_DATA, (uint8_t)(seq + 1u), 300);
+            continue;
+        }
+
         can_send_req(f, (uint8_t)(2 + n));
 
-        if (wait_for_ack(OTA_OP_DATA, (uint8_t)(seq + 1u), 300)) {
+        if (ota_inject_should_fire(OTA_INJECT_DROP_ACK, seq)) {
+            (void)wait_for_ack(OTA_OP_DATA, (uint8_t)(seq + 1u), 300);
+            continue;
+        }
+
+        bool acked = s_ota_broadcast_mode
+                     ? wait_for_broadcast_ack(OTA_OP_DATA, (uint8_t)(seq + 1u), 300)
+                     : wait_for_ack(OTA_OP_DATA, (uint8_t)(seq + 1u), 300);
+        if (acked) {
             return true;
         }
         /* NAK or timeout: resend. */
@@ -357,7 +510,9 @@ static bool ota_end_strict(uint32_t crc32)
                          (uint8_t)crc32, (uint8_t)(crc32 >> 8),
                          (uint8_t)(crc32 >> 16), (uint8_t)(crc32 >> 24) };
         can_send_req(f, 5);
-        int r = wait_for_done(1000);
+        int r = s_ota_broadcast_mode
+              ? wait_for_broadcast_done(s_ota_expected_mask, 1600)
+              : wait_for_done(1000);
         if (r > 0) {
             return true;
         }
@@ -372,6 +527,60 @@ static void ota_go(void)
 {
     uint8_t f[1] = { OTA_OP_GO };
     can_send_req(f, 1);
+}
+
+static uint8_t ping_bootloader_mask(uint8_t expected_mask)
+{
+    uint8_t seen = 0;
+
+    for (uint8_t id = OTA_NODE_MIN; id <= OTA_NODE_MAX; id++) {
+        uint8_t bit = (uint8_t)(1u << (id - 1u));
+        if ((expected_mask & bit) == 0u) {
+            continue;
+        }
+
+        uint8_t ping[2] = { OTA_OP_PING, id };
+        can_send_req(ping, 2);
+
+        uint32_t deadline = hal_system_get_tick_ms() + OTA_BROADCAST_GO_PING_MS;
+        while ((int32_t)(deadline - hal_system_get_tick_ms()) > 0) {
+            uint8_t resp[8];
+            int n = can_wait_resp(resp, 15);
+            if (n >= 2 && resp[0] == OTA_ST_PONG && resp[1] == id) {
+                seen |= bit;
+                break;
+            }
+        }
+    }
+
+    return seen;
+}
+
+static bool ota_go_broadcast(uint8_t expected_mask, uint8_t *remaining_out)
+{
+    uint8_t remaining = expected_mask;
+
+    for (unsigned retry = 0; retry < OTA_BROADCAST_GO_RETRIES; retry++) {
+        for (unsigned burst = 0; burst < OTA_BROADCAST_GO_BURST; burst++) {
+            ota_go();
+            hal_delay_ms(OTA_BROADCAST_GO_GAP_MS);
+        }
+
+        remaining = ping_bootloader_mask(expected_mask);
+        ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"go_check\",\"remaining\":%u}\n",
+                     (unsigned)remaining);
+        if (remaining == 0u) {
+            if (remaining_out != NULL) {
+                *remaining_out = 0u;
+            }
+            return true;
+        }
+    }
+
+    if (remaining_out != NULL) {
+        *remaining_out = remaining;
+    }
+    return false;
 }
 
 /* Forward `n` image bytes over CAN as 6-byte DATA frames. *seq rolls.
@@ -500,11 +709,49 @@ static bool xmodem_receive_and_forward(uint32_t size, uint8_t *seq)
 /* ------------------------------------------------------------------ */
 /* Command entry                                                       */
 /* ------------------------------------------------------------------ */
+bool ota_try_handle_inject_command(const char *line)
+{
+    char mode[16] = {0};
+    unsigned seq = 0;
+
+    if (strncmp(line, "OTAINJECT,", 10) != 0) {
+        return false;
+    }
+
+    if (strcmp(line, "OTAINJECT,clear") == 0) {
+        s_inject_mode = OTA_INJECT_NONE;
+        ble_message_send("{\"motor\":\"DC\",\"otainject\":\"clear\"}\n");
+        return true;
+    }
+
+    if (sscanf(line, "OTAINJECT,%15[^,],%u", mode, &seq) != 2 || seq > 255u) {
+        ble_message_send("{\"motor\":\"DC\",\"otainject\":\"error\",\"msg\":\"usage: OTAINJECT,drop_data|drop_ack,<seq>\"}\n");
+        return true;
+    }
+
+    if (strcmp(mode, "drop_data") == 0) {
+        s_inject_mode = OTA_INJECT_DROP_DATA;
+    } else if (strcmp(mode, "drop_ack") == 0) {
+        s_inject_mode = OTA_INJECT_DROP_ACK;
+    } else {
+        ble_message_send("{\"motor\":\"DC\",\"otainject\":\"error\",\"msg\":\"unknown mode\"}\n");
+        return true;
+    }
+    s_inject_seq = (uint8_t)seq;
+    ble_message_send_fmt("{\"motor\":\"DC\",\"otainject\":\"armed\",\"mode\":\"%s\",\"seq\":%u}\n",
+                         mode, seq);
+    return true;
+}
+
 bool ota_try_handle_command(const char *line)
 {
     unsigned node = 0, size = 0;
     unsigned long crc = 0;
     uint8_t expected_mask = 0;
+    uint8_t ack_leader = 0;
+    uint8_t go_remaining = 0;
+    uint8_t final_expected = 0;
+    uint8_t final_done = 0;
 
     if (strncmp(line, "OTA,", 4) != 0) {
         return false;
@@ -525,21 +772,59 @@ bool ota_try_handle_command(const char *line)
      * desync the handshake. The final result is sent over both links once the
      * binary phase is over and the host is back in line-reading mode. */
     s_ota_active = true;
+    s_ota_broadcast_mode = false;
+    s_ota_expected_mask = 0;
+    s_ota_done_mask = 0;
+    s_ota_ack_leader = 0;
     ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"start\",\"id\":%u,\"size\":%u}\n", node, size);
 
-    reboot_target_robust((uint8_t)node);
-    if (node == OTA_NODE_BROADCAST && expected_mask != 0u) {
-        if (!wait_for_bootloader_mask(expected_mask, OTA_BROADCAST_BOOT_WAIT_MS)) {
+    if (node == OTA_NODE_BROADCAST) {
+        if (expected_mask == 0u) {
+            ble_only("{\"motor\":\"DC\",\"ota\":\"boot_scan\",\"reason\":\"empty_enum\"}\n");
+            if (!scan_bootloader_mask(OTA_BROADCAST_BOOT_WAIT_MS, &expected_mask, &ack_leader)) {
+                s_ota_broadcast_mode = false;
+                s_ota_expected_mask = 0;
+                s_ota_done_mask = 0;
+                s_ota_ack_leader = 0;
+                s_ota_active = false;
+                ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"broadcast OTA needs enumerated app nodes or bootloader nodes\"}\n");
+                return true;
+            }
+        } else {
+            reboot_target_robust((uint8_t)node);
+            if (!wait_for_bootloader_mask(expected_mask, OTA_BROADCAST_BOOT_WAIT_MS, &ack_leader)) {
+                s_ota_broadcast_mode = false;
+                s_ota_expected_mask = 0;
+                s_ota_done_mask = 0;
+                s_ota_ack_leader = 0;
+                s_ota_active = false;
+                ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"broadcast bootloader readiness check failed\"}\n");
+                return true;
+            }
+        }
+        s_ota_broadcast_mode = true;
+        s_ota_expected_mask = expected_mask;
+        s_ota_done_mask = 0;
+        s_ota_ack_leader = ack_leader;
+        ble_only_fmt("{\"motor\":\"DC\",\"ota\":\"ack_leader\",\"id\":%u,\"mask\":%u}\n",
+                     (unsigned)ack_leader, (unsigned)expected_mask);
+    } else {
+        reboot_target_robust((uint8_t)node);
+        if (!wait_for_bootloader((uint8_t)node, 5000)) {
+            s_ota_broadcast_mode = false;
+            s_ota_expected_mask = 0;
+            s_ota_done_mask = 0;
+            s_ota_ack_leader = 0;
             s_ota_active = false;
-            ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"not all enumerated nodes entered bootloader\"}\n");
+            ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"target did not enter bootloader\"}\n");
             return true;
         }
-    } else if (!wait_for_bootloader((uint8_t)node, 5000)) {
-        s_ota_active = false;
-        ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"target did not enter bootloader\"}\n");
-        return true;
     }
     if (!ota_start((uint8_t)node, size)) {
+        s_ota_broadcast_mode = false;
+        s_ota_expected_mask = 0;
+        s_ota_done_mask = 0;
+        s_ota_ack_leader = 0;
         s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"START not acked (erase failed?)\"}\n");
         return true;
@@ -552,19 +837,51 @@ bool ota_try_handle_command(const char *line)
     bool ok = xmodem_receive_and_forward(size, &seq);
 
     if (!ok) {
+        s_ota_broadcast_mode = false;
+        s_ota_expected_mask = 0;
+        s_ota_done_mask = 0;
+        s_ota_ack_leader = 0;
         s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"xmodem/transfer failed\"}\n");
         return true;
     }
     if (!ota_end_strict((uint32_t)crc)) {
+        s_ota_broadcast_mode = false;
+        s_ota_expected_mask = 0;
+        s_ota_done_mask = 0;
+        s_ota_ack_leader = 0;
         s_ota_active = false;
         ble_message_send("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"image CRC/size rejected by node\"}\n");
         return true;
     }
-    ota_go();
+    if (s_ota_broadcast_mode) {
+        if (!ota_go_broadcast(s_ota_expected_mask, &go_remaining)) {
+            uint8_t done_mask = s_ota_done_mask;
+            final_expected = s_ota_expected_mask;
+            s_ota_broadcast_mode = false;
+            s_ota_expected_mask = 0;
+            s_ota_done_mask = 0;
+            s_ota_ack_leader = 0;
+            s_ota_active = false;
+            ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"error\",\"msg\":\"GO not confirmed by all broadcast nodes\",\"id\":%u,\"expected\":%u,\"done\":%u,\"go_remaining\":%u}\n",
+                                 node, (unsigned)final_expected, (unsigned)done_mask,
+                                 (unsigned)go_remaining);
+            return true;
+        }
+    } else {
+        ota_go();
+    }
 
+    final_expected = s_ota_expected_mask;
+    final_done = s_ota_done_mask;
+    s_ota_broadcast_mode = false;
+    s_ota_expected_mask = 0;
+    s_ota_done_mask = 0;
+    s_ota_ack_leader = 0;
     s_ota_active = false;
-    ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"done\",\"id\":%u}\n", node);
+    ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"done\",\"id\":%u,\"expected\":%u,\"done\":%u,\"go_remaining\":%u}\n",
+                         node, (unsigned)final_expected, (unsigned)final_done,
+                         (unsigned)go_remaining);
     return true;
 }
 

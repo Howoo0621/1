@@ -45,6 +45,9 @@ set(HSE_VALUE      "8000000U" CACHE STRING "External oscillator frequency in Hz"
 
 option(BUILD_TEST_FIRMWARE "Compile the UART1 debug shell for HIL testing" OFF)
 option(MT6701_DIAG "Build the MT6701 bring-up diagnostic (replaces the control loop)" OFF)
+set(APM32_APP_VERSION_MAJOR "1" CACHE STRING "APM32 application firmware major version")
+set(APM32_APP_VERSION_MINOR "0" CACHE STRING "APM32 application firmware minor version")
+set(APM32_APP_VERSION_PATCH "0" CACHE STRING "APM32 application firmware patch version")
 
 if(NOT EXISTS "${LINKER_SCRIPT}")
     message(FATAL_ERROR "Linker script not found: ${LINKER_SCRIPT}")
@@ -85,6 +88,9 @@ target_compile_definitions(${ELF_TARGET} PRIVATE
     ${DEVICE_DEFINE}
     USE_STDPERIPH_DRIVER
     HSE_VALUE=${HSE_VALUE}
+    APM32_APP_VERSION_MAJOR=${APM32_APP_VERSION_MAJOR}
+    APM32_APP_VERSION_MINOR=${APM32_APP_VERSION_MINOR}
+    APM32_APP_VERSION_PATCH=${APM32_APP_VERSION_PATCH}
     $<$<BOOL:${BUILD_TEST_FIRMWARE}>:TEST_BUILD>
     $<$<BOOL:${WITH_BOOTLOADER}>:WITH_BOOTLOADER>
     $<$<BOOL:${MT6701_DIAG}>:MT6701_DIAG>
