@@ -837,7 +837,7 @@ static void RunControlLoop(void)
 
     CheckAndReportSensorError();
 
-    /* Current-based protection (hardware spec V1.4): overcurrent >=1.0A for
+    /* Current-based protection (hardware spec V1.2): overcurrent >=1.0A for
      * 200ms, and stall >=0.8A with the shaft frozen for 500ms. Reached only
      * outside calibration (which intentionally drives into the end stops).
      * The angle is passed in CENTI-degrees (x100): with whole-degree resolution

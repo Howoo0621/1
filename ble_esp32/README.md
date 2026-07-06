@@ -105,15 +105,15 @@ so every command works over either channel, and every JSON reply
 - **Emergency stop**: clears the queue and broadcasts the CAN ESTOP frame.
 - **Calibration**: broadcasts the CAN CONFIG calibrate command to all slaves and
   forwards their `calibration_*` progress as JSON. Each slave runs its MT6701
-  end-stop sweep and persists the angle map — see `../docs/HOST_REPORTING_PROTOCOL.md`.
+  end-stop sweep and persists the angle map — see `../docs/esp32c3-apm32f103_firmware_specs.md` §18.
 - **Config**: saved to NVS and immediately re-broadcast to the slaves. Shorter
   forms are accepted; omitted trailing fields keep their stored values.
 - **OTA**: reboots the target slave into its CAN bootloader, then forwards the
   host's XMODEM image as CAN data frames. See
-  `../docs/FIRMWARE_OVER_CAN.md`.
+  `../docs/esp32c3-apm32f103_firmware_specs.md` §11 (architecture) and the root `README.md` (operator runbook).
 
-Status replies are JSON, e.g. `{"motor":"DC", "id":1, "status":"running", "pos":123.45}`.
-The full message schema is documented in `../docs/HOST_REPORTING_PROTOCOL.md`.
+Status replies are JSON, e.g. `{"motor":"DC", "id":1, "status":"running", "height":120}`.
+The full message schema is documented in `../docs/esp32c3-apm32f103_firmware_specs.md` §18.
 
 ## 6. Local UI
 

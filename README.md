@@ -7,6 +7,10 @@ and talks to a host / peer nodes over **CAN**.
 The production target is the **APM32F103CBT6** board (`motor_control_apm32/`);
 the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 
+This README is the single home for toolchain setup, building, flashing, OTA
+operation, and testing. For the full architecture / protocol reference, see
+[`docs/esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md).
+
 ## Repository layout
 
 | Path | What it is |
@@ -15,15 +19,14 @@ the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
 | `motor_control_apm32/bootloader/` | 16 KB CAN bootloader for firmware-over-CAN updates. |
 | `motor_control_apm32/common/` | Shared, HAL-independent OTA protocol (bootloader + host tests). |
 | `motor_control_apm32/cmake/`, `motor_control_apm32/openocd/`, `motor_control_apm32/tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
-| `motor_control_apm32/docs/` | [`DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md) (toolchain setup), [`TESTING.md`](motor_control_apm32/docs/TESTING.md) (HIL guide). |
 | `ble_esp32/` | ESP32-C3 master / gateway firmware. |
-| `docs/` | **System-wide docs** spanning both MCUs: [`技术文档.md`](docs/技术文档.md) (combined technical reference, incl. the bring-up / handover checklist in §26), [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md) (OTA architecture), [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md) (OTA operator runbook), [`HOST_REPORTING_PROTOCOL.md`](docs/HOST_REPORTING_PROTOCOL.md) (host UART/BLE protocol). |
-| `tests/` | **All tests**, grouped by kind — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `integration/` (HIL pytest suites: `hil_motor` + `hil_master`), `python/` (BLE CLI tool), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
+| `docs/` | [`esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md) — the combined technical reference for **both** MCUs (architecture, memory map, CAN/BLE protocols, OTA protocol, and the bring-up / handover checklist in §26). |
+| `tests/` | **All tests**, grouped by kind — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `integration/` (HIL pytest suites: `hil_motor` + `hil_master` + `hil_system`), `python/` (BLE CLI tool), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
 
 ## Hardware (APM32F103CB node)
 
 Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
-(`APM32_Motor_Controller_HW_Spec_V1.4`) for the full pin map.
+(`APM32_Motor_Controller_HW_Spec_V1.2`) for the full pin map.
 
 | Function | Device | MCU pins |
 |----------|--------|----------|
@@ -31,7 +34,7 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
 | Current sense | DRV8876 IPROPI → R8 | PA0 / ADC1_IN0 |
 | Angle feedback | MT6701 (I²C, software bit-bang) | `SDA`=PB10, `SCL`=PB11 |
 | CAN | SIT65HVD230 | `RX`=PA11, `TX`=PA12 |
-| Node ID | auto-enumerated over CAN by daisy-chain power-on order, persisted to flash | — (PB12–PB15 unused) |
+| Node ID | auto-enumerated over CAN by daisy-chain power-on order | — (PB12–PB15 unused) |
 | Status LED | — | PB2 |
 | Debug UART1 | — | `TX`=PA9, `RX`=PA10 @ 115200 8N1 |
 
@@ -43,11 +46,12 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
 - **CAN protocol @ 50 kbps** — query / control / config / e-stop command frames
   plus status feedback and calibration-event frames. (50 kbps matches the network —
   see *Notes*.)
-- **Auto node-ID enumeration** — nodes self-assign a unique CAN id on first boot
+- **Auto node-ID enumeration** — nodes self-assign a unique CAN id on every power-on
   following the daisy-chain power-on order (PMOS soft-switch cascade): each node
-  claims the next id after the highest already on the bus (ENUM probe `0x7E0` /
-  reply `0x7E1`) and persists it to flash. A CONFIG frame with `ext_cmd = 0xB1`
-  (`CAN_CONFIG_CMD_RESET_NODE_ID`) clears it to re-enumerate.
+  claims `max-heard + 1` (ENUM probe `0x7E0` / reply `0x7E1`), with a claim-and-defend
+  phase (`0x7E2`, chip-UID tie-break) resolving any duplicate ids before finalize.
+  A CONFIG frame with `ext_cmd = 0xB1` (`CAN_CONFIG_CMD_RESET_NODE_ID`) forces
+  re-enumeration.
 - **Auto-calibration** — sweeps to both mechanical end stops, maps raw encoder angle
   → operating window, and persists it to the last flash page (CRC-checked). Runs at
   boot if no valid calibration is stored, and can be **re-triggered over CAN at any
@@ -61,19 +65,50 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
   HIL testing (`-DBUILD_TEST_FIRMWARE=ON`).
 - **Firmware-over-CAN updates** — a 16 KB second-stage bootloader lets the ESP32 master
   push new application images to any slave over the CAN bus (host → master UART via
-  XMODEM-1K → CAN). Calibration is preserved. Architecture:
-  [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md); operator
-  runbook for flashing one board or the whole bus:
-  [`FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md).
+  XMODEM-1K → CAN). Calibration is preserved. See the *OTA firmware update over CAN*
+  runbook below; architecture and wire protocol in
+  [`docs/esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md) §11.
+
+## Environment setup
+
+The host environment is set up on macOS (Apple Silicon or Intel). Two pieces:
+a conda env for the Python/build orchestration, and a native ARM cross toolchain
+via Homebrew. Conda-forge does not ship `arm-none-eabi-gcc` / `openocd` /
+`stm32flash` for `osx-arm64`, so those come from Homebrew.
+
+```bash
+# 1) Conda env — Python helpers, cmake, ninja, pyserial, intelhex
+brew install --cask miniforge      # if you don't already have a conda
+conda env create -f environment.yml
+conda activate apm32-dev
+
+# 2) Native toolchain via Homebrew (one-time, idempotent)
+./motor_control_apm32/tools/bootstrap_macos.sh
+```
+
+`bootstrap_macos.sh` installs the `gcc-arm-embedded` cask, `openocd`,
+`stm32flash`, `libusb`, `hidapi`, and `pkg-config`. Verify:
+
+```bash
+arm-none-eabi-gcc --version   # expect 12.x or 13.x
+openocd --version             # expect 0.12.0 or newer
+```
+
+The APM32F103CB (Cortex-M3, 128 KB flash, 20 KB RAM) is debugged over **SWD with
+an ST-Link V2/V3**. The Geehy APM32F103 is register- and pin-compatible with the
+STMicroelectronics STM32F103, so upstream OpenOCD's `stm32f1x` flash driver
+programs it unmodified (verified with **OpenOCD ≥ 0.12.0**); the board config is
+`motor_control_apm32/openocd/apm32f103cb.cfg`.
+
+For the ESP32-C3 master, install the **ESP-IDF 6.0.1** toolchain (see Espressif's
+`get-started`); the gateway firmware lives in `ble_esp32/`.
 
 ## Build
 
-Two toolchains are supported; full setup in [`motor_control_apm32/docs/DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md).
+### APM32F103CB app (GCC + CMake — recommended for CLI/CI)
 
-**GCC + CMake (recommended for CLI/CI):**
 ```bash
-conda env create -f environment.yml && conda activate apm32-dev
-./motor_control_apm32/tools/bootstrap_macos.sh          # one-time: arm-none-eabi-gcc, openocd, stm32flash
+conda activate apm32-dev
 
 cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-gcc \
       -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
@@ -81,50 +116,198 @@ cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-gcc \
 cmake --build motor_control_apm32/app/build-gcc
 ```
 
-**Keil µVision:** open `motor_control_apm32/app/Project/DC_Motor_APM32.uvprojx`.
+Options:
+
+- `-DWITH_BOOTLOADER=ON|OFF` — default **ON**, links the app at `0x08004000` to run
+  behind the CAN bootloader. `OFF` builds a standalone image linked at `0x08000000`.
+- `-DBUILD_TEST_FIRMWARE=ON` — adds the UART command shell for HIL testing.
+
+Artefacts land in `build-gcc/`: `motor_control_apm32.elf` (debug image),
+`.hex` (OpenOCD `program` / factory tools), `.bin` (DFU/ISP/OTA), `.map`.
+
+**Keil µVision (legacy):** open `motor_control_apm32/app/Project/DC_Motor_APM32.uvprojx`.
+
+### ESP32-C3 master
+
+```bash
+cd ble_esp32
+idf.py set-target esp32c3        # first time only
+idf.py build
+```
+
+Depends on `espressif/led_strip ^3.0.0` (`idf_component.yml`); uses the ESP-IDF 6.0
+default partition table (no custom `.csv` in the repo).
 
 ## Flash
 
-The default build links the app at `0x08004000` to run behind the CAN bootloader
-(`WITH_BOOTLOADER=ON`). First-time install flashes **both** images over SWD:
+### APM32 — first-time install (SWD)
+
+The default build links behind the CAN bootloader (`WITH_BOOTLOADER=ON`), so a
+fresh board must be initialized once over SWD, flashing **both** images:
+
 ```bash
+cmake --build motor_control_apm32/app/build-gcc
 ./motor_control_apm32/tools/flash_bootloader_and_app.command   # bootloader @0x08000000 + app @0x08004000
 ```
-After that, the app can be updated in the field over CAN, one board at a time or
-across the whole bus — see the operator runbook
-[`docs/FLASHING_ALL_BOARDS_OVER_CAN.md`](docs/FLASHING_ALL_BOARDS_OVER_CAN.md)
-(architecture in [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md)).
 
-For a **standalone** image (no bootloader, links at `0x08000000`), build with
-`-DWITH_BOOTLOADER=OFF`; then the all-in-one helper flashes just the app:
+This also writes a `combined_firmware.bin` (16 KB-padded bootloader + app) for
+archival. After this one-time step the board accepts all future updates over CAN.
+
+Helper scripts in `motor_control_apm32/tools/`:
+
+- `flash_and_monitor.command` — build, flash via ST-Link, drop into the UART monitor.
+- `probe_and_flash.command` — NRST-safe flash (see caveat below).
+- `start_openocd.command` — OpenOCD server on `:3333` for headless GDB.
+- `monitor_uart.command` — UART1 monitor (Ctrl+] to exit).
+
+For a **standalone** image (`-DWITH_BOOTLOADER=OFF`, links at `0x08000000`),
+`flash_and_monitor.command` flashes just the app.
+
+> **NRST caveat.** The production 6-pin SWD/UART header does **not** route NRST, so
+> OpenOCD's `program` / `reset halt` (and `cmake --build … --target flash`) fail to
+> reset-halt into a clean state. `probe_and_flash.command` works around this by
+> driving a software reset (`SYSRESETREQ` via AIRCR `0xE000ED0C`) with
+> `reset_config none` instead of SRST — the `Error: BUG: can't assert SRST` it logs
+> is benign and OpenOCD still exits 0. It detects the ST-Link with `ioreg`
+> (`system_profiler SPUSBDataType` returns empty on some hosts/dock topologies).
+> UART ISP via `stm32flash` **cannot** work on this header — there is no NRST to
+> pulse the APM32 into its ROM bootloader, so it always times out at
+> "Failed to init device".
+
+### ESP32-C3
+
 ```bash
-./motor_control_apm32/tools/flash_and_monitor.command          # build-gcc → flash via ST-Link → monitor
+cd ble_esp32
+idf.py flash monitor
 ```
 
-> **NRST caveat:** the board's 6-pin SWD/UART header does **not** route NRST, so
-> OpenOCD's `program` / `reset halt` (and `cmake --build … --target flash`) fail to
-> reset-halt into a clean state. `motor_control_apm32/tools/probe_and_flash.command` works around this by
-> driving a software reset (`SYSRESETREQ` via AIRCR `0xE000ED0C`) with
-> `reset_config none` instead of SRST — the `Error: BUG: can't assert SRST` it logs is
-> benign. It detects the ST-Link with `ioreg` (`system_profiler SPUSBDataType` returns
-> empty on some hosts/dock topologies). UART ISP via `stm32flash` **cannot** work on
-> this header — there is no NRST to pulse the APM32 into its bootloader, so it always
-> times out at "Failed to init device". See [`motor_control_apm32/docs/DEV_ENV.md`](motor_control_apm32/docs/DEV_ENV.md).
+> **Download mode (CH340, no auto-reset).** The on-board CH340 exposes only
+> TX/RX/GND, so before flashing you must enter download mode **manually**: hold
+> **BOOT (IO9)** → tap **RST** → release BOOT. A normal reset afterwards monitors
+> the serial output as usual.
+>
+> **460800 hang.** The macOS WCH driver does a 0-byte read after an esptool flash
+> at 460800 (needs a USB replug) — **flash at 115200**. If two CH340 ports appear
+> on the bench, pick the newly-appeared one.
+
+## OTA firmware update over CAN (operator runbook)
+
+Update the application on every APM32 board on the CAN bus, driven entirely from
+the ESP32-C3 master's USB-serial port — no SWD probe, no opening the enclosure.
+The host tool talks to the master over UART; the master reboots each target slave
+into its bootloader and relays the image over CAN. For the OTA architecture and
+wire protocol, see
+[`docs/esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md) §11.
+
+> **Prerequisite — the bootloader must already be installed on each board** (the
+> one-time SWD install above). A board shipped without it cannot be flashed over CAN.
+
+### What you need
+
+- ESP32-C3 master powered on the same CAN bus, reachable over USB serial
+  (e.g. `/dev/cu.usbserial-XXXX` on macOS, `/dev/ttyUSB0` on Linux), **115200 baud**.
+- The APM32 app `.bin`, **built with `WITH_BOOTLOADER=ON`** (linked at `0x08004000`).
+  Do **not** send the bootloader image or a standalone (`0x08000000`) image — those
+  overwrite the wrong region.
+- `motor_control_apm32/tools/ota_flash.py` (needs `pyserial`; `conda activate apm32-dev`).
+
+Keep the bus, master, and slaves powered for the whole session. Find the port with
+`ls /dev/cu.usbserial-* /dev/cu.wchusbserial*` (macOS) or
+`ls /dev/ttyUSB* /dev/ttyACM*` (Linux).
+
+### Node ids
+
+Each slave has a CAN node id in the range **`1 … MOTOR_TOTAL_COUNT` (6)**, assigned
+by daisy-chain enumeration on every power-on (a contiguous run matching the physical
+chain order). The flasher targets one node at a time with `--node`. There is no
+"list nodes" command — trigger a query/calibration and count distinct `id` fields,
+or know your rack size. Targeting an id that is not on the bus yields a harmless
+`{"ota":"error","msg":"target did not enter bootloader"}`.
+
+### Flash one board first, then the rest
+
+Always validate the chain on a single board before looping:
+
+```bash
+conda activate apm32-dev
+
+motor_control_apm32/tools/ota_flash.py \
+    --port /dev/cu.usbserial-XXXX \
+    --node 1 \
+    motor_control_apm32/app/build-gcc/motor_control_apm32.bin
+```
+
+The tool prints `-> OTA,<node>,<size>,<crc32hex>`, streams the image over XMODEM-1K,
+then relays the master result. **Success is `{"ota":"done","id":<n>}`** for that node;
+the board reboots into the new app (no power-cycle needed). `ota_flash.py` exits
+non-zero only on a UART/XMODEM failure, so always confirm you saw a matching
+`"ota":"done"` — a node may reject a bad image while the tool still exits 0.
+
+Once verified, loop over all node ids (one at a time — the master services updates
+synchronously, never concurrently):
+
+```bash
+PORT=/dev/cu.usbserial-XXXX
+IMAGE=motor_control_apm32/app/build-gcc/motor_control_apm32.bin
+for n in 1 2 3 4 5 6; do          # adjust to the ids on your bus
+  echo "==================== node $n ===================="
+  motor_control_apm32/tools/ota_flash.py --port "$PORT" --node "$n" "$IMAGE"
+done
+```
+
+Afterwards, scroll back and confirm one `"ota":"done"` per node; re-flash any node
+that printed `"ota":"error"` or never reached `done` (it stays in the bootloader and
+keeps answering `PING`, so a retry recovers it — no SWD needed). The 1 KB calibration
+page (`0x0801FC00`) is never erased, so MT6701 calibration survives a re-flash.
+
+### Risk notes
+
+- **Bench nodes are flashed over SWD** with `flash_bootloader_and_app.command`; OTA
+  over CAN is for fielded boards that already have the bootloader.
+- **Updating the bootloader too (stage B) carries a brick risk.** The whole firmware
+  can be pushed over CAN by passing both halves
+  (`--app … --bootloader motor_control_apm32/bootloader/build-gcc/dc_motor_bootloader.bin`),
+  but a **power loss while the boot region is being written** bricks the node
+  (SWD recovery only). Keep power stable, don't power-cycle a node mid bootloader
+  phase, and test on a sacrificial board first — stage B is not yet hardware-validated.
 
 ## Test (hardware-in-the-loop)
 
-Build the test firmware (adds the UART command shell), flash, then run pytest.
-Full guide in [`motor_control_apm32/docs/TESTING.md`](motor_control_apm32/docs/TESTING.md).
+Build the test firmware (adds the UART command shell), flash, then run pytest:
+
 ```bash
+conda activate apm32-dev
 cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-test \
       -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
       -DBUILD_TEST_FIRMWARE=ON
 cmake --build motor_control_apm32/app/build-test
-
-cd tests/integration/hil_motor
-APM32_PORT=/dev/cu.wchusbserial* pytest . -m "smoke or can or motion" # motion moves the motor
-pytest . -s -m manual                                                 # interactive stall test
+cmake --build motor_control_apm32/app/build-test --target flash
 ```
+
+Keep production builds in `build-gcc/` and test builds in `build-test/` so the test
+image is never flashed to a shipping unit. Then:
+
+```bash
+pip install -r tests/requirements.txt
+cd tests/integration/hil_motor
+
+pytest . -m "smoke or can or motion"   # motion drives the motor
+pytest . -s -m manual                  # interactive stall test (hold the rotor)
+pytest -s                              # everything
+
+# Override the serial port if autodetect picks the wrong one:
+APM32_PORT=/dev/cu.wchusbserial5B7E0078091 pytest
+```
+
+Markers: `smoke`, `can`, `motion`, `trapezoid`, `calib`, `current`, `stall`,
+`timeout_fault`, and `manual` (interactive — you manipulate the shaft). The
+`hil_motor` (slave) and `hil_master` (master) single-board suites are collected by a
+bare `pytest`; the dual-board `hil_system` suite (L3 integration + L4 acceptance)
+must be run explicitly with `pytest hil_system`.
+
+Host-side C unit tests (no hardware, CI-safe): `tests/host/ble` (BLE/enum/lightshow/
+OTA-bridge logic) and `tests/host/motor` (OTA protocol, sensor-error, stall-recovery).
+See [`tests/README.md`](tests/README.md) for the full layout.
 
 ## Notes
 
@@ -137,3 +320,8 @@ pytest . -s -m manual                                                 # interact
   coarse backstop.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the change history.
+
+---
+
+Full technical / architecture / protocol reference (both MCUs):
+[`docs/esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md).

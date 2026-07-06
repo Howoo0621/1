@@ -28,7 +28,7 @@ tests/
 All tools speak the current gateway protocol: BLE service `0xFFE0`
 (TX notify `0xFFE1`, RX write `0xFFE2`), device name `VeryFun BLE`,
 heights `0–254` over 6 motors, JSON actions (`query`/`estop`/`calibrate`)
-plus CSV motion and `CFG` lines. See [`docs/技术文档.md`](../docs/技术文档.md)
+plus CSV motion and `CFG` lines. See [`docs/esp32c3-apm32f103_firmware_specs.md`](../docs/esp32c3-apm32f103_firmware_specs.md)
 (host command set §19, reporting §20, bring-up checklist §26) for the full spec.
 
 ## Host C unit tests (no hardware, CI-safe)
@@ -61,8 +61,8 @@ pytest -s hil_system -m l4                      # acceptance (BLE + UART)
 ```
 
 The suites skip cleanly when no board is connected. Suite-specific setup is in
-`integration/hil_master/README.md`, `integration/hil_system/README.md`, and
-`motor_control_apm32/docs/TESTING.md`.
+`integration/hil_master/README.md` and `integration/hil_system/README.md`; the
+HIL build/run guide is in the root `README.md` (Test section).
 
 ## Manual / interactive tools
 
