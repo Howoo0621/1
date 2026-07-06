@@ -915,6 +915,38 @@ static void handle_calibration(void)
     gateway_request_calibration_broadcast();
 }
 
+static void handle_single_calibration(int motor_id)
+{
+    if (motor_id < 1 || motor_id > MOTOR_TOTAL_COUNT) {
+        ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"CALIB target out of range\"}\n");
+        return;
+    }
+
+    gateway_clear_calib_progress((uint8_t)motor_id);
+
+    uint8_t data[8] = {0};
+    data[0] = 0x02;  /* CAN_CMD_CONFIG */
+    data[1] = (uint8_t)motor_id;
+    data[4] = CAN_CONFIG_CMD_CALIBRATE;
+
+    bool ok = gateway_can_send_checked(MASTER_CAN_ID, data, 8, 20, "calibration_single_node");
+    ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"calibration_single_sent\", "
+                         "\"id\":%d, \"ok\":%s}\n",
+                         motor_id, ok ? "true" : "false");
+}
+
+static void handle_calibration_command(const char *line)
+{
+    int target = 0;
+
+    if (sscanf(line, "CALIB,%d", &target) == 1) {
+        handle_single_calibration(target);
+        return;
+    }
+
+    handle_calibration();
+}
+
 void gateway_start_calibration(void)
 {
     gateway_request_calibration_broadcast();
@@ -954,9 +986,13 @@ static void handle_apm_version_query(const char *line)
     data[4] = CAN_CONFIG_CMD_REPORT_VERSION;
 
     bool ok = gateway_can_send_checked(MASTER_CAN_ID, data, 8, 20, "apm_version_query");
+    uint32_t uid = (target >= 1 && target <= MOTOR_TOTAL_COUNT)
+                       ? enum_manager_holder_uid((uint8_t)target)
+                       : 0;
     ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"apm_version_query\", "
-                         "\"target\":%d, \"present_mask\":%u, \"ok\":%s}\n",
+                         "\"target\":%d, \"present_mask\":%u, \"uid\":\"%08lx\", \"ok\":%s}\n",
                          target, (unsigned)enum_manager_present_mask(),
+                         (unsigned long)uid,
                          ok ? "true" : "false");
 }
 
@@ -1089,8 +1125,12 @@ void gateway_process_line(const char *line)
         return;
     }
 
-    if (strncmp(line, "CALIB", 5) == 0 ||
-        strstr(line, "\"action\":\"calibrate\"") || strstr(line, "\"action\": \"calibrate\"") ||
+    if (strncmp(line, "CALIB", 5) == 0) {
+        handle_calibration_command(line);
+        return;
+    }
+
+    if (strstr(line, "\"action\":\"calibrate\"") || strstr(line, "\"action\": \"calibrate\"") ||
         strstr(line, "\"action\":\"calibration\"") || strstr(line, "\"action\": \"calibration\"")) {
         handle_calibration();
         return;

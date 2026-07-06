@@ -3,8 +3,9 @@
  *
  * Drives the pure assignment function with synthetic ENUM_ACK observations and
  * checks the resulting roster + ASSIGN plan: fresh fill, thundering-herd (all
- * boards claim id 1 -> 1..6), 2-way collision random-keep, missing-board slot
- * free + refill, dropped-roll-call carry-over, and a stable steady state.
+ * boards claim id 1 -> 1..6), 2-way collision random-keep, legacy missing-board
+ * free + refill, dropped-roll-call carry-over, stable steady state, and the
+ * production by-time fixed-slot behavior.
  */
 #include "minunit.h"
 #include "enum_logic.h"
@@ -188,10 +189,9 @@ static void test_by_time_orders_descending_wait_tick(void)
     CHECK(p.num_assigns == 2, "by-time: non-id1 boards get assign actions");
 }
 
-/* Before a full roster locks, a later observation with an earlier power-on tick
- * can correct an already-assigned id. This is what keeps a missed first ACK from
- * permanently locking the wrong physical order. */
-static void test_by_time_late_board_can_renumber_before_lock(void)
+/* Once a UID has been bound to a slot, a later new UID only fills the next empty
+ * slot. It must not reshuffle an already-known physical board. */
+static void test_by_time_late_board_fills_next_slot_without_renumber(void)
 {
     enum_state_t st; enum_logic_init(&st);
     enum_obs_t first[] = {
@@ -206,9 +206,9 @@ static void test_by_time_late_board_can_renumber_before_lock(void)
     };
     enum_plan_t p = run_time(&st, second, 2);
 
-    CHECK(holds(&st, 1, 0xB2), "late earlier-powered board moves to id 1");
-    CHECK(holds(&st, 2, 0xA1), "old board moves to id 2");
-    CHECK(p.num_assigns == 2, "renumber emits assign for both changed ids");
+    CHECK(holds(&st, 1, 0xA1), "known board keeps id 1");
+    CHECK(holds(&st, 2, 0xB2), "late board fills id 2");
+    CHECK(p.num_assigns == 0, "late board already reported its new slot");
 }
 
 /* If two boards report the same wait_tick, physical order is no longer
@@ -282,6 +282,130 @@ static void test_by_time_unset_uid_rejoins_old_roster(void)
     }
 }
 
+/* Once a UID has an ordering tick, later app reboots must not replace it with
+ * the new boot's tick. Otherwise a single-node reboot can reshuffle physical
+ * ids and make node-targeted HIL tests talk to the wrong board. */
+static void test_by_time_known_uid_keeps_original_tick_after_reboot(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t initial[] = {
+        { 1, 0xA1, 10, 3000 },
+        { 2, 0xB2, 11, 2000 },
+        { 3, 0xC3, 12, 1000 },
+    };
+    run_time(&st, initial, 3);
+    CHECK(holds(&st, 1, 0xA1), "original order: A1 is id 1");
+    CHECK(holds(&st, 2, 0xB2), "original order: B2 is id 2");
+    CHECK(holds(&st, 3, 0xC3), "original order: C3 is id 3");
+
+    enum_obs_t rebooted[] = {
+        { 0, 0xA1, 20, 10 },
+        { 2, 0xB2, 21, 2000 },
+        { 3, 0xC3, 22, 1000 },
+    };
+    enum_plan_t p = run_time(&st, rebooted, 3);
+
+    CHECK(holds(&st, 1, 0xA1), "reboot changed tick: A1 keeps id 1");
+    CHECK(holds(&st, 2, 0xB2), "reboot changed tick: B2 keeps id 2");
+    CHECK(holds(&st, 3, 0xC3), "reboot changed tick: C3 keeps id 3");
+    CHECK(st.holder_wait_tick[1] == 3000, "reboot changed tick: original A1 tick retained");
+    CHECK(p.num_assigns == 1 && p.assigns[0].id == 1 && p.assigns[0].uid == 0xA1,
+          "reboot id=0: A1 is assigned back to old id");
+}
+
+/* A known UID can disappear past the miss threshold, but the holder slot stays
+ * reserved. When it comes back as id 0 with a different reboot tick, it is
+ * assigned back to its original id. */
+static void test_by_time_known_uid_returns_after_long_miss(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t initial[] = {
+        { 1, 0xA1, 10, 3000 },
+        { 2, 0xB2, 11, 2000 },
+        { 3, 0xC3, 12, 1000 },
+    };
+    run_time(&st, initial, 3);
+
+    enum_obs_t only_others[] = {
+        { 2, 0xB2, 20, 2000 },
+        { 3, 0xC3, 21, 1000 },
+    };
+    for (int i = 0; i < MISS_THRESHOLD + 1; i++) {
+        run_time(&st, only_others, 2);
+    }
+    CHECK(holds(&st, 1, 0xA1), "long miss: A1 slot remains reserved");
+    CHECK(holds(&st, 2, 0xB2), "long miss: B2 does not move forward");
+    CHECK(holds(&st, 3, 0xC3), "long miss: C3 does not move forward");
+    CHECK(st.miss[1] >= MISS_THRESHOLD, "long miss: A1 is offline by miss count");
+
+    enum_obs_t returned[] = {
+        { 0, 0xA1, 30, 50 },
+        { 2, 0xB2, 31, 2000 },
+        { 3, 0xC3, 32, 1000 },
+    };
+    enum_plan_t p = run_time(&st, returned, 3);
+
+    CHECK(holds(&st, 1, 0xA1), "return: A1 keeps id 1");
+    CHECK(st.miss[1] == 0, "return: A1 miss count clears");
+    CHECK(st.holder_wait_tick[1] == 3000, "return: original A1 tick retained");
+    CHECK(p.num_assigns == 1 && p.assigns[0].id == 1 && p.assigns[0].uid == 0xA1,
+          "return id=0: A1 is assigned back to id 1");
+}
+
+/* A new UID can fill only a genuinely empty slot. It must not reuse a reserved
+ * slot whose original UID is merely offline. */
+static void test_by_time_new_uid_uses_empty_slot_not_offline_holder(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t initial[] = {
+        { 1, 0xA1, 10, 3000 },
+        { 2, 0xB2, 11, 2000 },
+    };
+    run_time(&st, initial, 2);
+
+    enum_obs_t only_b[] = {
+        { 2, 0xB2, 20, 2000 },
+    };
+    for (int i = 0; i < MISS_THRESHOLD + 1; i++) {
+        run_time(&st, only_b, 1);
+    }
+
+    enum_obs_t with_new[] = {
+        { 2, 0xB2, 30, 2000 },
+        { 1, 0xC3, 31, 4000 },
+    };
+    enum_plan_t p = run_time(&st, with_new, 2);
+
+    CHECK(holds(&st, 1, 0xA1), "new uid: offline A1 still owns id 1");
+    CHECK(holds(&st, 2, 0xB2), "new uid: B2 still owns id 2");
+    CHECK(holds(&st, 3, 0xC3), "new uid: C3 fills first empty id 3");
+    CHECK(p.num_assigns == 1 && p.assigns[0].id == 3 && p.assigns[0].uid == 0xC3,
+          "new uid: wrong id claim is reassigned to empty id 3");
+}
+
+/* If a known UID comes back claiming another occupied id, the fixed roster pulls
+ * it back to its original slot instead of accepting the drift. */
+static void test_by_time_known_uid_wrong_id_returns_to_slot(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t initial[] = {
+        { 1, 0xA1, 10, 3000 },
+        { 2, 0xB2, 11, 2000 },
+    };
+    run_time(&st, initial, 2);
+
+    enum_obs_t drifted[] = {
+        { 2, 0xA1, 20, 3000 },
+        { 2, 0xB2, 21, 2000 },
+    };
+    enum_plan_t p = run_time(&st, drifted, 2);
+
+    CHECK(holds(&st, 1, 0xA1), "wrong id: A1 still owns id 1");
+    CHECK(holds(&st, 2, 0xB2), "wrong id: B2 still owns id 2");
+    CHECK(p.num_assigns == 1 && p.assigns[0].id == 1 && p.assigns[0].uid == 0xA1,
+          "wrong id: A1 is assigned back to id 1");
+}
+
 int main(void)
 {
     printf("test_enum_logic\n");
@@ -293,9 +417,13 @@ int main(void)
     RUN(test_dropped_rollcall_tolerated);
     RUN(test_stable_steady_state);
     RUN(test_by_time_orders_descending_wait_tick);
-    RUN(test_by_time_late_board_can_renumber_before_lock);
+    RUN(test_by_time_late_board_fills_next_slot_without_renumber);
     RUN(test_by_time_equal_tick_falls_back_to_uid);
     RUN(test_by_time_zero_tick_falls_back_to_arrival_order);
     RUN(test_by_time_unset_uid_rejoins_old_roster);
+    RUN(test_by_time_known_uid_keeps_original_tick_after_reboot);
+    RUN(test_by_time_known_uid_returns_after_long_miss);
+    RUN(test_by_time_new_uid_uses_empty_slot_not_offline_holder);
+    RUN(test_by_time_known_uid_wrong_id_returns_to_slot);
     return SUMMARY();
 }

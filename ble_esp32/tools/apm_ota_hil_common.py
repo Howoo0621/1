@@ -44,6 +44,7 @@ class VersionQuery:
     present_mask: int
     expected_nodes: list[int]
     events: list[dict]
+    holder_uids: dict[int, str]
 
 
 def require_serial() -> None:
@@ -308,8 +309,20 @@ def query_versions(port: str, *, nodes: list[int] | None = None,
 
     if not expected:
         expected = sorted(versions)
+    holder_uids: dict[int, str] = {}
+    for obj in events:
+        if obj.get("status") != "apm_version_query":
+            continue
+        try:
+            node = int(obj.get("target", 0))
+        except (TypeError, ValueError):
+            continue
+        uid = str(obj.get("uid", "")).lower()
+        if node > 0 and uid and uid != "00000000":
+            holder_uids[node] = uid
     return VersionQuery(versions=versions, present_mask=present_mask,
-                        expected_nodes=expected, events=events)
+                        expected_nodes=expected, events=events,
+                        holder_uids=holder_uids)
 
 
 def version_failures(query: VersionQuery, expected_fw: str,
@@ -324,6 +337,49 @@ def version_failures(query: VersionQuery, expected_fw: str,
         if got != expected_fw:
             failures.append(f"node {node}: expected {expected_fw}, got {got or 'missing'}")
     return failures
+
+
+def identity_failures(query: VersionQuery, expected_uids: dict[int, str],
+                      *, require_present: bool = False) -> list[str]:
+    failures = []
+    for node, expected_uid in expected_uids.items():
+        got = query.holder_uids.get(node)
+        if not expected_uid:
+            continue
+        if not got:
+            if require_present:
+                failures.append(f"node {node}: expected uid {expected_uid}, got missing")
+            continue
+        if got.lower() != expected_uid.lower():
+            failures.append(f"node {node}: expected uid {expected_uid}, got {got}")
+    return failures
+
+
+def require_node_identity(port: str, node: int, expected_uid: str | None, *,
+                          baud: int = 115200,
+                          timeout: float = 6.0,
+                          context: str = "identity check") -> VersionQuery:
+    q = query_versions(port, nodes=[node], baud=baud, timeout=timeout)
+    if not expected_uid:
+        return q
+
+    failures = identity_failures(q, {node: expected_uid}, require_present=True)
+    if failures:
+        detail = "; ".join(failures)
+        raise SystemExit(f"{context}: target identity changed; aborting to avoid flashing the wrong board ({detail})")
+    return q
+
+
+def lock_node_identity(port: str, node: int, *,
+                       baud: int = 115200,
+                       timeout: float = 6.0) -> str | None:
+    q = query_versions(port, nodes=[node], baud=baud, timeout=timeout)
+    uid = q.holder_uids.get(node)
+    if uid:
+        print(f"locked node {node} identity uid={uid}")
+    else:
+        print(f"WARN: ESP32 did not report uid for node {node}; identity drift checks disabled")
+    return uid
 
 
 def wait_for_versions(port: str, expected_fw: str, *,
@@ -344,7 +400,8 @@ def wait_for_versions(port: str, expected_fw: str, *,
     required_mask = nodes_to_mask(expected_nodes) if expected_nodes else 0
     stable = 0
     last_query = VersionQuery(versions={}, present_mask=0,
-                              expected_nodes=expected_nodes or [], events=[])
+                              expected_nodes=expected_nodes or [], events=[],
+                              holder_uids={})
 
     while time.time() < deadline:
         last_query = query_versions(port, nodes=expected_nodes, baud=baud,
@@ -384,7 +441,8 @@ def wait_for_present_nodes(port: str, *, nodes: list[int] | None = None,
     best_mask = 0
     best_query: VersionQuery | None = None
     last_query = VersionQuery(versions={}, present_mask=0,
-                              expected_nodes=expected_nodes or [], events=[])
+                              expected_nodes=expected_nodes or [], events=[],
+                              holder_uids={})
 
     while time.time() < deadline:
         last_query = query_versions(port, nodes=expected_nodes, baud=baud,
@@ -448,7 +506,10 @@ def dump_flash(openocd: str, outputs: list[tuple[pathlib.Path, int, int]],
     ]
     for path, addr, size in outputs:
         path.parent.mkdir(parents=True, exist_ok=True)
-        cmd.extend(["-c", f"dump_image {path} 0x{addr:08x} 0x{size:x}"])
+        # OpenOCD parses -c arguments as Tcl. Use forward slashes and quotes so
+        # Windows paths like C:\Users\... are not consumed as escape sequences.
+        safe_path = path.resolve().as_posix()
+        cmd.extend(["-c", f'dump_image "{safe_path}" 0x{addr:08x} 0x{size:x}'])
     cmd.extend(["-c", "resume", "-c", "shutdown"])
     run_cmd(cmd)
 

@@ -82,11 +82,20 @@ uint8_t enum_manager_present_mask(void)
 {
     uint8_t mask = 0;
     for (int id = 1; id <= ENUM_MAX_NODES; id++) {
-        if (s_state.holder_uid[id] != 0) {
+        if (s_state.holder_uid[id] != 0 &&
+            s_state.miss[id] < ENUM_MISS_THRESHOLD) {
             mask |= (uint8_t)(1U << (id - 1));
         }
     }
     return mask;
+}
+
+uint32_t enum_manager_holder_uid(uint8_t id)
+{
+    if (id < 1 || id > ENUM_MAX_NODES) {
+        return 0;
+    }
+    return s_state.holder_uid[id];
 }
 
 void enum_manager_status(char *buf, int buflen)
@@ -98,8 +107,9 @@ void enum_manager_status(char *buf, int buflen)
         uint32_t u = s_state.holder_uid[id];
         if (u != 0) {
             off += snprintf(buf + off, (size_t)(buflen - off),
-                            " %d=%08lx/%lums", id, (unsigned long)u,
-                            (unsigned long)s_state.holder_wait_tick[id]);
+                            " %d=%08lx/%lums/m%u", id, (unsigned long)u,
+                            (unsigned long)s_state.holder_wait_tick[id],
+                            (unsigned)s_state.miss[id]);
         }
     }
     if (off < buflen) {

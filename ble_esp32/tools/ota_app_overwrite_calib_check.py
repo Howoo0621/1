@@ -18,7 +18,10 @@ from apm_ota_hil_common import (
     calib_record_valid,
     dump_flash,
     find_openocd,
+    identity_failures,
+    lock_node_identity,
     query_versions,
+    require_node_identity,
     resolve_master_port,
     run_ota_flash,
 )
@@ -62,6 +65,12 @@ def main() -> int:
     app_image = app_bin.read_bytes()
 
     port = resolve_master_port(args.port, args.baud)
+    expected_uid = lock_node_identity(port, args.node, baud=args.baud, timeout=4.0)
+    if not expected_uid:
+        raise SystemExit(
+            f"node {args.node} identity is unavailable; aborting to avoid flashing the wrong board. "
+            "Reflash ESP32 with UID-reporting firmware and wait for enumeration."
+        )
     openocd = find_openocd(args.openocd)
     dump_root = pathlib.Path(tempfile.mkdtemp(prefix="apm32_ota_dump_"))
     failures = 0
@@ -81,13 +90,21 @@ def main() -> int:
 
         for idx in range(args.iterations):
             print(f"\n=== overwrite/calib iteration {idx + 1}/{args.iterations}, node {args.node} ===")
+            require_node_identity(
+                port, args.node, expected_uid, baud=args.baud, timeout=5.0,
+                context=f"before overwrite/calib iteration {idx + 1}",
+            )
             cp = run_ota_flash(port, node=args.node, app=app_bin, check=False)
             if cp.returncode != 0:
                 print("FAIL: OTA failed")
                 failures += 1
-                continue
+                return 1
 
             time.sleep(args.post_ota_wait)
+            require_node_identity(
+                port, args.node, expected_uid, baud=args.baud, timeout=5.0,
+                context=f"after overwrite/calib iteration {idx + 1}",
+            )
             app_dump = dump_root / f"iter{idx + 1}_app.bin"
             calib_dump = dump_root / f"iter{idx + 1}_calib.bin"
             dump_flash(openocd, [
@@ -111,6 +128,14 @@ def main() -> int:
             q = query_versions(port, nodes=[args.node], baud=args.baud, timeout=4.0)
             if args.node not in q.versions:
                 print("WARN: node did not answer APMVER after flash")
+            if expected_uid:
+                id_failures = identity_failures(q, {args.node: expected_uid},
+                                                require_present=True)
+                for item in id_failures:
+                    print("FAIL: identity changed:", item)
+                failures += len(id_failures)
+                if id_failures:
+                    return 1
             if not app_failures and calib_page == baseline_calib:
                 print("OK: app dump matches bin, app tail erased, calibration preserved")
 
