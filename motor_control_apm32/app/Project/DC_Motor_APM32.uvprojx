@@ -18,7 +18,7 @@
           <Vendor>Geehy</Vendor>
           <PackID>Geehy.APM32F1xx_DFP.1.1.0</PackID>
           <PackURL>https://www.geehy.com/uploads/tool/</PackURL>
-          <Cpu>IRAM(0x20000000,0x5000) IROM(0x08000000,0x1FC00) CPUTYPE("Cortex-M3") CLOCK(12000000) ELITTLE</Cpu>
+          <Cpu>IRAM(0x20000000,0x5000) IROM(0x08004000,0x1BC00) CPUTYPE("Cortex-M3") CLOCK(12000000) ELITTLE</Cpu>
           <FlashUtilSpec></FlashUtilSpec>
           <StartupFile></StartupFile>
           <FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC1000 -FN1 -FF0APM32F10x_128 -FS08000000 -FL020000 -FP0($$Device:APM32F103CB$Flash\APM32F10x_128.FLM))</FlashDriverDll>
@@ -251,8 +251,8 @@
               </IRAM>
               <IROM>
                 <Type>1</Type>
-                <StartAddress>0x8000000</StartAddress>
-                <Size>0x1fc00</Size>
+                <StartAddress>0x8004000</StartAddress>
+                <Size>0x1bc00</Size>
               </IROM>
               <XRAM>
                 <Type>0</Type>
@@ -276,8 +276,8 @@
               </OCR_RVCT3>
               <OCR_RVCT4>
                 <Type>1</Type>
-                <StartAddress>0x8000000</StartAddress>
-                <Size>0x20000</Size>
+                <StartAddress>0x8004000</StartAddress>
+                <Size>0x1bc00</Size>
               </OCR_RVCT4>
               <OCR_RVCT5>
                 <Type>1</Type>
@@ -338,7 +338,7 @@
             <v6Rtti>0</v6Rtti>
             <VariousControls>
               <MiscControls></MiscControls>
-              <Define>APM32F103xB,USE_STDPERIPH_DRIVER,TEST_BUILD</Define>
+              <Define>APM32F103xB,USE_STDPERIPH_DRIVER,TEST_BUILD,WITH_BOOTLOADER</Define>
               <Undefine></Undefine>
               <IncludePath>..\Libraries\APM32F10x_StdPeriphDriver\inc;..\Include;..\Libraries\CMSIS\Include;..\Libraries\Device\Geehy\APM32F10x\Include;..\..\common</IncludePath>
             </VariousControls>
@@ -368,7 +368,7 @@
             <noStLib>0</noStLib>
             <RepFail>1</RepFail>
             <useFile>0</useFile>
-            <TextAddressRange>0x08000000</TextAddressRange>
+            <TextAddressRange>0x08004000</TextAddressRange>
             <DataAddressRange>0x20000000</DataAddressRange>
             <pXoBase></pXoBase>
             <ScatterFile></ScatterFile>
@@ -468,6 +468,16 @@
               <FileName>test_shell.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Source\test_shell.c</FilePath>
+            </File>
+            <File>
+              <FileName>bootloader_update.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Source\bootloader_update.c</FilePath>
+            </File>
+            <File>
+              <FileName>ota_protocol.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\common\ota_protocol.c</FilePath>
             </File>
           </Files>
         </Group>

@@ -7,6 +7,7 @@
 #include "esp_idf_version.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "esp_app_desc.h"
 
 #include "board_config.h"
 #include "app_config.h"
@@ -25,6 +26,7 @@
 #include "buttons.h"
 #include "lightshow.h"
 #include "ota.h"
+#include "ble_ota.h"
 
 /** @brief ESP-IDF log tag, used to distinguish log output from this module. */
 static const char *TAG = "GATEWAY_CTRL";
@@ -124,6 +126,7 @@ static void log_boot_diagnostics(void)
     ESP_LOGI(TAG, "Reset reason : %s", reset_reason_str(reason));
     ESP_LOGI(TAG, "Chip         : cores=%d rev=%d features=0x%lx",
              chip.cores, chip.revision, (unsigned long)chip.features);
+    ESP_LOGI(TAG, "FW version   : %s", esp_app_get_description()->version);
     ESP_LOGI(TAG, "IDF version  : %s", esp_get_idf_version());
     ESP_LOGI(TAG, "Free heap    : %lu bytes (min ever %lu)",
              (unsigned long)esp_get_free_heap_size(),
@@ -149,8 +152,9 @@ static void diagnostics_task(void *arg)
 
     while (1) {
         /* Stay completely silent during an OTA transfer: any byte we print to
-         * UART0 would corrupt the XMODEM stream the OTA owns. */
-        if (ota_is_active()) {
+         * UART0 would corrupt the XMODEM stream the OTA owns. Also pause
+         * during BLE OTA to avoid interfering with the transfer. */
+        if (ota_is_active() || ble_ota_is_active()) {
             vTaskDelay(period);
             continue;
         }
@@ -170,7 +174,7 @@ static void diagnostics_task(void *arg)
 
         /* --- Node-id enumeration --- (which chip UID holds each id) */
         {
-            char ebuf[160];
+            char ebuf[512];
             enum_manager_status(ebuf, sizeof(ebuf));
             ESP_LOGI(TAG, "%s", ebuf);
         }
@@ -201,15 +205,25 @@ void app_main(void)
 
     gateway_init();
 
-    /* Initialize the BLE pass-through service. */
-    if (hal_ble_init(ble_rx_callback)) {
-        ESP_LOGI(TAG, "BLE pass-through service started, supports iOS connections");
-    } else {
-        ESP_LOGE(TAG, "BLE initialization failed");
+    /* Initialize BLE OTA module: creates OTA task and queue.
+     * Passes ble_rx_callback so non-OTA text commands are forwarded to gateway. */
+    ble_ota_init(ble_rx_callback);
+    /* Register OTA text command handler as the BLE RX callback.
+     * ble_ota_rx_handler checks for OTA_START/ABORT on 0xFFE2 text channel;
+     * non-OTA text commands are forwarded to ble_rx_callback (gateway handler). */
+    if (!hal_ble_init(ble_ota_rx_handler)) {
+        ESP_LOGE(TAG, "BLE init failed — aborting to trigger rollback");
+        abort();
     }
+    ESP_LOGI(TAG, "BLE pass-through service started, supports iOS connections");
 
     hal_delay_ms(200);
     gateway_broadcast_config();
+
+    /* Rollback self-check: if the last OTA left a pending-verify flag,
+     * and we got this far (BLE + CAN + NVS all initialized OK),
+     * mark the new app as valid so the bootloader won't rollback. */
+    ble_ota_rollback_check();
 
     ESP_LOGI(TAG, "Gateway (ESP32-C3) Started. Local motor control disabled.");
     ESP_LOGI(TAG, "Communication interfaces: UART + BLE (dual channel)");
@@ -228,8 +242,8 @@ void app_main(void)
         /* During an OTA transfer the OTA task (on uart_rx) owns both the host
          * UART and the CAN bus. Pause the control loop entirely: touching CAN
          * here would steal the bootloader's response frames, and any UART print
-         * would corrupt the XMODEM stream. */
-        if (ota_is_active()) {
+         * would corrupt the XMODEM stream. Also pause during BLE OTA. */
+        if (ota_is_active() || ble_ota_is_active()) {
             hal_delay_ms(CONTROL_LOOP_MS);
             continue;
         }

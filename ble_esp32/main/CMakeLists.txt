@@ -14,6 +14,7 @@ idf_component_register(
         "app/enum_logic.c"
         "app/enum_manager.c"
         "app/ota.c"
+        "app/ble_ota.c"
         "app/height_map.c"
         "app/indicator.c"
         "app/buttons.c"
@@ -31,6 +32,8 @@ idf_component_register(
         esp_driver_gpio      # driver/gpio.h  (hal_button)
         esp_driver_uart      # driver/uart.h  (hal_uart)
         esp_hw_support       # esp_random.h   (enum collision tiebreak)
+        app_update           # esp_ota_ops.h  (ble_ota.c)
+        esp_partition        # esp_partition.h (ble_ota.c)
         nvs_flash
         bt
 )

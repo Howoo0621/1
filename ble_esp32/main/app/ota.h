@@ -11,9 +11,13 @@
  * each followed by an XMODEM-1K transfer of the raw .bin.
  *
  * OTA reboots the target into its CAN bootloader, which writes the app region.
+ * OTA accepts node 255 as app-broadcast: the running apps receive CONFIG target
+ * 0, then the bootloader OTA protocol uses node 0xFF.
  * OTABL puts the running app into bootloader-receive mode (CONFIG 0xB2), and
  * the app writes its own 16 KB boot region (the bootloader cannot rewrite
- * itself). Together they make the entire firmware field-updatable over CAN.
+ * itself). OTABL is intentionally single-node only; broadcasting a bootloader
+ * erase/write would risk bricking every node at once. Together the single-node
+ * OTABL path and OTA path make the entire firmware field-updatable over CAN.
  * Both use the protocol in motor_control_apm32/common/ota_protocol.h.
  *
  * IMPORTANT: while the XMODEM transfer is active the master must not print

@@ -19,6 +19,7 @@
 #include "apm32f10x_pmu.h"
 #include "apm32f10x_bakpr.h"
 #include "ota_layout.h"
+#include "string.h"
 
 #ifdef TEST_BUILD
 #include "test_shell.h"
@@ -26,6 +27,10 @@
 
 static motor_ctrl_t s_motor;
 static uint8_t s_sensorErrorReported = 0U;
+#ifndef TEST_BUILD
+static uint8_t s_debugCmdBuffer[64];
+static uint8_t s_debugCmdIndex = 0U;
+#endif
 
 static void DebugUartSendChar(char ch)
 {
@@ -209,6 +214,58 @@ static void DebugUartInit(void)
     DebugUartSendString("Debug UART started, USART1 PA9 TX, 115200 8N1");
     DebugUartSendLineEnd();
 }
+
+#ifndef TEST_BUILD
+static void DebugUartProcessRx(void)
+{
+    while (USART_ReadStatusFlag(USART1, USART_FLAG_RXBNE) != RESET)
+    {
+        uint16_t rxData = USART_RxData(USART1);
+        uint8_t ch = (uint8_t)(rxData & 0xFFU);
+        
+        /* 换行符标志命令完成 */
+        if (ch == '\r' || ch == '\n')
+        {
+            if (s_debugCmdIndex > 0U)
+            {
+                s_debugCmdBuffer[s_debugCmdIndex] = '\0';
+                
+                /* 处理 reset 命令 */
+                if ((strcmp((const char*)s_debugCmdBuffer, "reset") == 0) ||
+                    (strcmp((const char*)s_debugCmdBuffer, "RESET") == 0))
+                {
+                    DebugUartSendString("Executing AIRCR software reset (SYSRESETREQ)...");
+                    DebugUartSendLineEnd();
+                    volatile uint32_t drain;
+                    /* 等待 UART FIFO 发送完成 */
+                    for (drain = 0U; drain < 400000U; drain++) { }
+                    
+                    /* 写 AIRCR: VECTKEY=0x05FA (access key), SYSRESETREQ=1 (bit 2) */
+                    SCB->AIRCR = 0x05FA0004U;
+                    
+                    /* 芯片应立即复位，永不到达这里 */
+                    for (;;) { }
+                }
+                else
+                {
+                    DebugUartSendString("Unknown command: ");
+                    DebugUartSendString((const char*)s_debugCmdBuffer);
+                    DebugUartSendLineEnd();
+                }
+                
+                s_debugCmdIndex = 0U;
+            }
+            DebugUartSendLineEnd();
+        }
+        /* 可打印字符：缓冲 + 回显 */
+        else if (ch >= 32U && ch < 127U && s_debugCmdIndex < sizeof(s_debugCmdBuffer) - 1)
+        {
+            s_debugCmdBuffer[s_debugCmdIndex++] = ch;
+            DebugUartSendChar(ch);  /* 回显 */
+        }
+    }
+}
+#endif
 
 typedef enum
 {
@@ -668,6 +725,12 @@ static void DebugPrintMt6701Raw(void)
 {
     uint16_t rawCount = 0U;
     uint8_t ok;
+    uint8_t idle;
+    uint8_t ack;
+    uint8_t hi = 0U;
+    uint8_t lo = 0U;
+    uint8_t hiOk;
+    uint8_t loOk;
 
     ok = Mt6701ReadAngleRaw(&rawCount);
     if (ok != 0U)
@@ -688,6 +751,32 @@ static void DebugPrintMt6701Raw(void)
         DebugUartSendUint(Mt6701GetErrorCount());
         DebugUartSendLineEnd();
     }
+
+    // idle = Mt6701DebugIdleLines();
+    // ack = Mt6701DebugProbeAddr(BOARD_MT6701_I2C_ADDR);
+    // hiOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_H, &hi);
+    // loOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_L, &lo);
+
+    // DebugUartSendString("I2C2 diag sda=");
+    // DebugUartSendUint((idle & 0x01U) ? 1U : 0U);
+    // DebugUartSendString(" scl=");
+    // DebugUartSendUint((idle & 0x02U) ? 1U : 0U);
+    // DebugUartSendString(" addr_ack=");
+    // DebugUartSendUint(ack);
+    // DebugUartSendString(" regH_ok=");
+    // DebugUartSendUint(hiOk);
+    // DebugUartSendString(" regH=");
+    // DebugUartSendHex8(hi);
+    // DebugUartSendString(" regL_ok=");
+    // DebugUartSendUint(loOk);
+    // DebugUartSendString(" regL=");
+    // DebugUartSendHex8(lo);
+    // if ((hiOk != 0U) && (loOk != 0U))
+    // {
+    //     DebugUartSendString(" raw14=");
+    //     DebugUartSendUint((uint16_t)(((uint16_t)hi << 6) | (lo >> 2)));
+    // }
+    // DebugUartSendLineEnd();
 }
 
 static void RunControlLoop(void)
@@ -696,6 +785,11 @@ static void RunControlLoop(void)
     static uint32_t debugPrintTimer = 0U;
     static uint8_t ledBlinkTimer = 0U;
     float nowAngle;
+
+#ifndef TEST_BUILD
+    /* Production UART fallback: TEST_BUILD uses test_shell's IRQ-driven parser. */
+    DebugUartProcessRx();
+#endif
 
 #ifdef TEST_BUILD
     /* Drain UART1 RX, dispatch any complete shell commands. Non-blocking. */
@@ -839,7 +933,7 @@ static void Mt6701DiagLoop(void)
     uint8_t count;
     uint8_t a;
 
-    DebugUartSendString("=== MT6701 DIAG (motor+CAN disabled) PB10=SDA PB11=SCL addr=0x06 ===");
+    DebugUartSendString("=== MT6701 DIAG (motor+CAN disabled) PB11=SDA PB10=SCL addr=0x06 ===");
     DebugUartSendLineEnd();
 
     /* One-time bus health + I2C address scan. */
@@ -895,6 +989,7 @@ static void Mt6701DiagLoop(void)
 
 int main(void)
 {
+    
     uint8_t needBootCalib = 0U;
 
 #ifdef WITH_BOOTLOADER
@@ -906,6 +1001,7 @@ int main(void)
 
     SystemClockConfig();
     SystemTickInit();
+    CanServiceBootTickStart();
 
     BoardGpioInit();
     DebugUartInit();

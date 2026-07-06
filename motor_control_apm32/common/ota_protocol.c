@@ -31,6 +31,7 @@ void ota_init(ota_ctx_t *c, const ota_flash_io_t *io, uint8_t my_node)
 {
     c->io       = *io;
     c->my_node  = my_node;
+    c->active_node = my_node;
     c->state    = OTA_STATE_IDLE;
     c->img_size = 0U;
     c->recv     = 0U;
@@ -123,6 +124,7 @@ static uint8_t handle_start(ota_ctx_t *c, const uint8_t *req, uint8_t *resp)
     c->crc      = ota_crc32_init();
     c->wlen     = 0U;
     c->woff     = 0U;
+    c->active_node = node;
     c->state    = OTA_STATE_RECV;
     return make_ack(resp, OTA_OP_START, c->exp_seq);
 }
@@ -215,7 +217,7 @@ static uint8_t handle_end(ota_ctx_t *c, const uint8_t *req, uint8_t *resp)
 
     c->state = OTA_STATE_DONE;
     resp[0] = OTA_ST_DONE;
-    resp[1] = c->my_node;
+    resp[1] = c->active_node;
     return 2U;
 }
 
@@ -238,7 +240,7 @@ uint8_t ota_handle_frame(ota_ctx_t *c, const uint8_t *req, uint8_t req_len,
                 return 0U;
             }
             resp[0] = OTA_ST_PONG;
-            resp[1] = c->my_node;
+            resp[1] = (req[1] == OTA_NODE_BROADCAST) ? OTA_NODE_BROADCAST : c->my_node;
             resp[2] = OTA_BL_VERSION;
             resp[3] = (uint8_t)c->state;
             return 4U;

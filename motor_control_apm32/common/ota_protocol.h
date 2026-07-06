@@ -39,8 +39,8 @@ extern "C" {
 /* Response status — frame byte[0], slave -> master. */
 #define OTA_ST_ACK   0x50u  /* [1]=acked op  [2]=next expected seq            */
 #define OTA_ST_NAK   0x51u  /* [1]=op  [2]=err code  [3]=expected seq         */
-#define OTA_ST_PONG  0x52u  /* [1]=node [2]=bl version [3]=state              */
-#define OTA_ST_DONE  0x53u  /* image verified and committed                   */
+#define OTA_ST_PONG  0x52u  /* [1]=node or 0xFF [2]=bl version [3]=state       */
+#define OTA_ST_DONE  0x53u  /* [1]=node or 0xFF; image verified and committed  */
 
 /* NAK error codes (resp byte[2]). */
 #define OTA_ERR_SEQ      1u  /* unexpected sequence number                    */
@@ -74,6 +74,7 @@ typedef enum {
 typedef struct {
     ota_flash_io_t io;
     uint8_t   my_node;
+    uint8_t   active_node; /* node from START; 0xFF keeps broadcast replies identical */
     ota_state_t state;
     uint32_t  img_size;   /* announced by START                             */
     uint32_t  recv;       /* image bytes accepted so far                    */

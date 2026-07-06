@@ -19,7 +19,10 @@ set -euo pipefail
 APM32_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$APM32_DIR"
 
-BUILD_DIR="app/build-gcc"
+BUILD_DIR="${BUILD_DIR:-app/build}"
+if [ ! -f "$BUILD_DIR/build.ninja" ] && [ ! -f "$BUILD_DIR/Makefile" ] && [ -d "app/build-gcc" ] && { [ -f "app/build-gcc/build.ninja" ] || [ -f "app/build-gcc/Makefile" ]; }; then
+    BUILD_DIR="app/build-gcc"
+fi
 ELF="$BUILD_DIR/motor_control_apm32.elf"
 
 bold()   { printf "\033[1m%s\033[0m\n" "$*"; }
