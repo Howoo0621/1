@@ -7,9 +7,11 @@
 
 #include <stdio.h>
 
+#include "hal_system.h"
+
 /* Window to collect ENUM_ACKs after broadcasting POLL/OFFER (covers the slaves'
  * uid backoff up to NODE_ID_ENUM_ACK_SPREAD_MS plus CAN time). */
-#define ENUM_COLLECT_WINDOW_MS  250U
+#define ENUM_COLLECT_WINDOW_MS  400U
 /* Cycle period: fast while still filling the roster, ~1 Hz once all 6 are in. */
 #define ENUM_PERIOD_ACTIVE_MS   400U
 #define ENUM_PERIOD_IDLE_MS    1000U
@@ -55,16 +57,18 @@ void enum_manager_init(void)
 {
     enum_logic_init(&s_state);
     s_phase       = ENUM_IDLE;
-    s_nextCycleMs = 0;
+    s_nextCycleMs = 1000U;
     s_offerId     = 1;   /* first cycle offers id 1 */
     s_nObs        = 0;
 }
 
-void enum_manager_on_ack(uint8_t id, uint32_t uid)
+void enum_manager_on_ack(uint8_t id, uint32_t uid, uint32_t wait_tick)
 {
     if ((s_phase == ENUM_COLLECTING) && (s_nObs < ENUM_MAX_OBS)) {
         s_obs[s_nObs].id  = id;
         s_obs[s_nObs].uid = uid;
+        s_obs[s_nObs].arrival_ms = hal_system_get_tick_ms();
+        s_obs[s_nObs].wait_tick  = wait_tick;
         s_nObs++;
     }
 }
@@ -97,6 +101,10 @@ void enum_manager_status(char *buf, int buflen)
                             " %d=%08lx", id, (unsigned long)u);
         }
     }
+    for (int i = 0; i < s_nObs && off < buflen; i++) {
+    off += snprintf(buf + off, (size_t)(buflen - off),
+                    " tick%u=%lu", i, (unsigned long)s_obs[i].wait_tick);
+    }
 }
 
 void enum_manager_tick(uint32_t now_ms)
@@ -106,6 +114,7 @@ void enum_manager_tick(uint32_t now_ms)
             /* Start a cycle: roll-call, and offer the lowest free id (if any). */
             s_nObs = 0;
             send_poll();
+            
             if (s_offerId != 0) {
                 send_offer(s_offerId);
             }
@@ -118,11 +127,16 @@ void enum_manager_tick(uint32_t now_ms)
     /* ENUM_COLLECTING: wait out the window, then fold the answers in. */
     if ((int32_t)(now_ms - s_collectUntilMs) >= 0) {
         enum_plan_t plan;
-        enum_logic_process(&s_state, s_obs, s_nObs,
-                           ENUM_MISS_THRESHOLD, esp_random(), &plan);
+        // enum_logic_process(&s_state, s_obs, s_nObs,
+        //                    ENUM_MISS_THRESHOLD, esp_random(), &plan);
 
+        enum_logic_process_by_time(&s_state, s_obs, s_nObs,
+                                   ENUM_MISS_THRESHOLD, &plan);
         for (int i = 0; i < plan.num_assigns; i++) {
             send_assign(plan.assigns[i].id, plan.assigns[i].uid);
+             if (i + 1 < plan.num_assigns) {
+                hal_delay_ms(15);
+            }
         }
         s_offerId = plan.offer_id;
 
