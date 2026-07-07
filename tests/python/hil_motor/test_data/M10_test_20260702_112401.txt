@@ -1,0 +1,203 @@
+======================================================================
+L2-M10 Timeout Fault Test
+Test time: 2026-07-02 11:24:24
+Speed: 1700
+======================================================================
+
+=== FORWARD TEST (0° -> 71.5°) ===
+Triggered: True
+Reason: 2
+Time: 8060 ms
+Angle: N/A
+
+      29 | CURRENT=22 mA
+     150 | CURRENT=26 mA
+     271 | CURRENT=37 mA
+     392 | CURRENT=19 mA
+     521 | MT6701 raw=1380 angle_x100=3032 err=0
+     542 | RUN state=1 status=1 sub=1 angle=2.67 target=71.50 pwm=1700 raw=30.32 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+     563 | CURRENT=31 mA
+     654 | CURRENT=17 mA
+     775 | CURRENT=30 mA
+     895 | CURRENT=44 mA
+    1017 | CURRENT=35 mA
+    1144 | MT6701 raw=1384 angle_x100=3041 err=0
+    1166 | RUN state=1 status=1 sub=1 angle=2.74 target=71.50 pwm=1700 raw=30.41 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    1186 | CURRENT=23 mA
+    1277 | CURRENT=24 mA
+    1395 | CURRENT=32 mA
+    1518 | CURRENT=48 mA
+    1638 | CURRENT=26 mA
+    1763 | MT6701 raw=1460 angle_x100=3208 err=0
+    1787 | RUN state=1 status=1 sub=1 angle=4.18 target=71.50 pwm=1700 raw=32.08 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    1809 | CURRENT=25 mA
+    1900 | CURRENT=30 mA
+    2018 | CURRENT=30 mA
+    2139 | CURRENT=56 mA
+    2263 | CURRENT=54 mA
+    2388 | MT6701 raw=1642 angle_x100=3607 err=0
+    2411 | RUN state=1 status=1 sub=1 angle=7.68 target=71.50 pwm=1700 raw=36.08 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    2432 | CURRENT=50 mA
+    2523 | CURRENT=32 mA
+    2642 | CURRENT=31 mA
+    2763 | CURRENT=35 mA
+    2884 | CURRENT=38 mA
+    3008 | MT6701 raw=1861 angle_x100=4089 err=0
+    3033 | RUN state=1 status=1 sub=1 angle=11.90 target=71.50 pwm=1700 raw=40.89 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    3055 | CURRENT=50 mA
+    3149 | CURRENT=38 mA
+    3264 | CURRENT=47 mA
+    3387 | CURRENT=39 mA
+    3508 | CURRENT=38 mA
+    3636 | MT6701 raw=2076 angle_x100=4561 err=0
+    3658 | RUN state=1 status=1 sub=1 angle=16.01 target=71.50 pwm=1700 raw=45.62 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    3678 | CURRENT=33 mA
+    3769 | CURRENT=31 mA
+    3889 | CURRENT=33 mA
+    4009 | CURRENT=33 mA
+    4130 | CURRENT=34 mA
+    4258 | MT6701 raw=2298 angle_x100=5049 err=0
+    4280 | RUN state=1 status=1 sub=1 angle=20.25 target=71.50 pwm=1700 raw=50.49 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    4301 | CURRENT=48 mA
+    4392 | CURRENT=55 mA
+    4512 | CURRENT=41 mA
+    4633 | CURRENT=31 mA
+    4755 | CURRENT=29 mA
+    4883 | MT6701 raw=2519 angle_x100=5534 err=0
+    4904 | RUN state=1 status=1 sub=1 angle=24.53 target=71.50 pwm=1700 raw=55.35 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    4924 | CURRENT=48 mA
+    5015 | CURRENT=32 mA
+    5134 | CURRENT=30 mA
+    5256 | CURRENT=44 mA
+    5375 | CURRENT=40 mA
+    5504 | MT6701 raw=2740 angle_x100=6020 err=0
+    5525 | RUN state=1 status=1 sub=1 angle=28.75 target=71.50 pwm=1700 raw=60.21 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    5547 | CURRENT=29 mA
+    5638 | CURRENT=27 mA
+    5759 | CURRENT=47 mA
+    5879 | CURRENT=35 mA
+    5998 | CURRENT=44 mA
+    6123 | MT6701 raw=2966 angle_x100=6517 err=0
+    6149 | RUN state=1 status=1 sub=1 angle=33.11 target=71.50 pwm=1700 raw=65.17 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    6172 | CURRENT=33 mA
+    6263 | CURRENT=39 mA
+    6380 | CURRENT=42 mA
+    6498 | CURRENT=26 mA
+    6618 | CURRENT=31 mA
+    6748 | MT6701 raw=3191 angle_x100=7011 err=0
+    6771 | RUN state=1 status=1 sub=1 angle=37.40 target=71.50 pwm=1700 raw=70.11 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    6793 | CURRENT=33 mA
+    6884 | CURRENT=41 mA
+    7003 | CURRENT=29 mA
+    7123 | CURRENT=56 mA
+    7243 | CURRENT=24 mA
+    7374 | MT6701 raw=3421 angle_x100=7516 err=0
+    7395 | RUN state=1 status=1 sub=1 angle=41.84 target=71.50 pwm=1700 raw=75.17 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    7417 | CURRENT=35 mA
+    7507 | CURRENT=33 mA
+    7627 | CURRENT=25 mA
+    7747 | CURRENT=43 mA
+    7869 | CURRENT=47 mA
+    7996 | MT6701 raw=3646 angle_x100=8011 err=0
+    8019 | RUN state=1 status=1 sub=1 angle=46.14 target=71.50 pwm=1700 raw=80.11 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    8039 | CURRENT=43 mA
+    8060 | Motor controller entered ERROR reason=2 pwm=0
+
+=== REVERSE TEST (71.5° -> 0°) ===
+Triggered: True
+Reason: 2
+Time: 7613 ms
+Angle: N/A
+
+      75 | MT6701 raw=4956 angle_x100=10889 err=0
+      97 | RUN state=1 status=1 sub=1 angle=71.30 target=1.50 pwm=-718 raw=108.90 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+     118 | CURRENT=39 mA
+     209 | CURRENT=16 mA
+     327 | CURRENT=37 mA
+     447 | CURRENT=15 mA
+     569 | CURRENT=31 mA
+     697 | MT6701 raw=4740 angle_x100=10415 err=0
+     718 | RUN state=1 status=1 sub=1 angle=67.15 target=1.50 pwm=-1700 raw=104.15 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+     739 | CURRENT=43 mA
+     830 | CURRENT=29 mA
+     951 | CURRENT=21 mA
+    1072 | CURRENT=35 mA
+    1192 | CURRENT=22 mA
+    1320 | MT6701 raw=4494 angle_x100=9874 err=0
+    1342 | RUN state=1 status=1 sub=1 angle=62.45 target=1.50 pwm=-1700 raw=98.75 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    1362 | CURRENT=28 mA
+    1453 | CURRENT=26 mA
+    1573 | CURRENT=26 mA
+    1693 | CURRENT=25 mA
+    1814 | CURRENT=21 mA
+    1943 | MT6701 raw=4253 angle_x100=9344 err=0
+    1964 | RUN state=1 status=1 sub=1 angle=57.82 target=1.50 pwm=-1700 raw=93.45 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    1985 | CURRENT=39 mA
+    2076 | CURRENT=33 mA
+    2197 | CURRENT=18 mA
+    2318 | CURRENT=40 mA
+    2438 | CURRENT=18 mA
+    2566 | MT6701 raw=4011 angle_x100=8813 err=0
+    2588 | RUN state=1 status=1 sub=1 angle=53.18 target=1.50 pwm=-1700 raw=88.13 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    2608 | CURRENT=23 mA
+    2699 | CURRENT=37 mA
+    2819 | CURRENT=21 mA
+    2939 | CURRENT=36 mA
+    3061 | CURRENT=19 mA
+    3188 | MT6701 raw=3775 angle_x100=8294 err=0
+    3210 | RUN state=1 status=1 sub=1 angle=48.65 target=1.50 pwm=-1700 raw=82.95 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    3230 | CURRENT=28 mA
+    3321 | CURRENT=35 mA
+    3442 | CURRENT=16 mA
+    3564 | CURRENT=35 mA
+    3685 | CURRENT=16 mA
+    3812 | MT6701 raw=3538 angle_x100=7773 err=0
+    3834 | RUN state=1 status=1 sub=1 angle=44.10 target=1.50 pwm=-1700 raw=77.74 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    3854 | CURRENT=18 mA
+    3946 | CURRENT=38 mA
+    4065 | CURRENT=17 mA
+    4185 | CURRENT=29 mA
+    4307 | CURRENT=20 mA
+    4435 | MT6701 raw=3297 angle_x100=7244 err=0
+    4456 | RUN state=1 status=1 sub=1 angle=39.46 target=1.50 pwm=-1700 raw=72.44 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    4476 | CURRENT=18 mA
+    4568 | CURRENT=23 mA
+    4689 | CURRENT=38 mA
+    4809 | CURRENT=20 mA
+    4931 | CURRENT=33 mA
+    5058 | MT6701 raw=3059 angle_x100=6721 err=0
+    5080 | RUN state=1 status=1 sub=1 angle=34.91 target=1.50 pwm=-1700 raw=67.21 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    5100 | CURRENT=31 mA
+    5192 | CURRENT=21 mA
+    5308 | CURRENT=37 mA
+    5431 | CURRENT=18 mA
+    5548 | CURRENT=41 mA
+    5681 | MT6701 raw=2817 angle_x100=6189 err=0
+    5701 | RUN state=1 status=1 sub=1 angle=30.25 target=1.50 pwm=-1700 raw=61.90 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    5723 | CURRENT=30 mA
+    5816 | CURRENT=20 mA
+    5931 | CURRENT=29 mA
+    6055 | CURRENT=26 mA
+    6176 | CURRENT=21 mA
+    6302 | MT6701 raw=2578 angle_x100=5664 err=0
+    6325 | RUN state=1 status=1 sub=1 angle=25.68 target=1.50 pwm=-1700 raw=56.65 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    6347 | CURRENT=31 mA
+    6441 | CURRENT=26 mA
+    6557 | CURRENT=20 mA
+    6677 | CURRENT=41 mA
+    6795 | CURRENT=19 mA
+    6926 | MT6701 raw=2338 angle_x100=5137 err=0
+    6947 | RUN state=1 status=1 sub=1 angle=21.07 target=1.50 pwm=-1700 raw=51.37 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    6969 | CURRENT=26 mA
+    7061 | CURRENT=33 mA
+    7180 | CURRENT=19 mA
+    7302 | CURRENT=22 mA
+    7423 | CURRENT=37 mA
+    7550 | MT6701 raw=2095 angle_x100=4603 err=0
+    7572 | RUN state=1 status=1 sub=1 angle=16.39 target=1.50 pwm=-1700 raw=46.03 map=1 min=27.27 max=113.14 span=85.87 fault=0 enc_err=0
+    7593 | CURRENT=16 mA
+    7613 | Motor controller entered ERROR reason=2 pwm=0
+
+======================================================================
+RESULT: L2-M10 TEST PASSED
+======================================================================

@@ -1,0 +1,19 @@
+======================================================================
+L2-M12 Current Sense Qualitative Test Report
+Test time: 2026-06-29 16:32:51
+======================================================================
+
+DP100 CSV: 0629163239937.CSV
+DP100 CSV Path: C:\software\POWER\data\0629163239937.CSV
+
+Trend: Stop < No-load < Brake (PASS)
+
+Test Results:
+
+  Stop:     avg=32mA, max=34mA
+  No-load:  avg=50mA, max=85mA
+  Brake:    avg=64mA, max=95mA
+
+DP100 CSV used: 0629163239937.CSV
+
+RESULT: PASS

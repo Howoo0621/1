@@ -1,0 +1,14 @@
+======================================================================
+L2-M11 Calibration Flow Test Report
+Test time: 2026-06-26 15:24:07
+CAN monitoring: Disabled
+======================================================================
+Initial calib_ok: 1
+Initial angle: 43.54°
+Final calib_ok: 1
+Final angle: 0.00°
+CALIB started: FAIL
+0xA7 FORWARD limit: FAIL
+0xA7 REVERSE limit: FAIL
+0xA6 CALIB result: FAIL (not received)
+Flash persistence: PASS

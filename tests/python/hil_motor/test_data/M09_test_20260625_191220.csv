@@ -1,0 +1,14 @@
+Timestamp_ms,Line
+151,RUN state=1 status=1 sub=1 angle=1.47 target=71.50 pwm=1074 raw=161.19 map=1 min=159.52 max=244.67 span=85.14 fault=0 enc_err=0
+799,RUN state=1 status=1 sub=1 angle=9.83 target=71.50 pwm=10000 raw=170.79 map=1 min=159.52 max=244.67 span=85.14 fault=0 enc_err=0
+1350,RUN state=1 status=1 sub=1 angle=31.86 target=71.50 pwm=10000 raw=195.73 map=1 min=159.52 max=244.67 span=85.14 fault=0 enc_err=0
+
+Summary,Value
+ProtectionTriggered,True
+FaultType,OVERCURRENT
+FaultCode,4
+TriggerTime_ms,1875
+Current_mA,1479
+CANFaultFrame,WARNING
+HardwareLimitStatus,"PASS (Software protection triggered first, hardware limit not required)"
+RecoveryResult,MANUAL_ENTRY_REQUIRED

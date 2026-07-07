@@ -1,0 +1,36 @@
+======================================================================
+L2-M09 Stall Detection Test Report
+Test time: 2026-06-22 14:02:53
+======================================================================
+Initial angle: 0.00°
+Initial fault: 0
+Start position: 0.00°
+
+======================================================================
+Test Result
+======================================================================
+Protection triggered: STALL
+Trigger time: 654 ms
+Trigger current: None mA
+Fault code: 1
+Hardware limit status: N/A (Current value not captured)
+CAN fault frame: REQUIRES USB-CAN MONITORING
+Final angle: 0.00°
+Final fault: 0
+Final PWM: 8300
+
+======================================================================
+Recovery Verification (MANUAL)
+======================================================================
+Motor is stopped due to protection (fault != 0).
+According to spec: 'Power cycle required to recover'.
+Please manually verify recovery methods and record result:
+  1. FAULT_CLR via serial
+  2. Power cycle (unplug 24V, wait, replug)
+Final fault: 0
+Final state: 1
+Final PWM: 8300
+
+RECOVERY RESULT: [MANUAL ENTRY REQUIRED]
+
+RESULT: L2-M09 TEST COMPLETED (Protection triggered, recovery pending manual verification)

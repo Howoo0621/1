@@ -1,0 +1,17 @@
+======================================================================
+L2-M12 Current Sense Qualitative Test Report
+Test time: 2026-06-29 16:22:40
+======================================================================
+
+DP100 CSV: 0629162236068.CSV
+DP100 CSV Path: C:\software\POWER\data\0629162236068.CSV
+
+Test Results:
+
+  Stop current:     41 mA
+  No-load current:  65 mA
+  Brake current:    44 mA
+
+DP100 CSV used: 0629162236068.CSV
+
+RESULT: FAIL

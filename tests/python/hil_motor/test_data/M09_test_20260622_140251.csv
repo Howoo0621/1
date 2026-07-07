@@ -1,0 +1,11 @@
+Timestamp_ms,Line
+654,RUN state=1 status=1 sub=1 angle=0.00 target=71.50 pwm=8300 raw=158.77 map=1 min=162.05 max=238.62 span=76.57 fault=1 enc_err=0
+
+Summary,Value
+ProtectionTriggered,True
+FaultType,STALL
+FaultCode,1
+TriggerTime_ms,654
+Current_mA,N/A
+HardwareLimitStatus,N/A (Current value not captured)
+RecoveryResult,MANUAL_ENTRY_REQUIRED

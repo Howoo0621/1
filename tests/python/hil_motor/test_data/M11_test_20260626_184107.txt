@@ -1,0 +1,17 @@
+======================================================================
+L2-M11 Calibration Flow Test Report
+Test time: 2026-06-26 18:41:09
+Trigger method: CAN 0xA5
+======================================================================
+Initial calib_ok: 1
+Initial angle: 0.00 deg
+UART result: CALIB done fwdDeg=243.98 revDeg=161.98 span=82.00
+Final calib_ok: 1
+Final angle: 0.00 deg
+0xA6 CALIB result: PASS (ok=1)
+  Forward: 244.0 deg
+  Reverse: 162.0 deg
+  Span: 82.0 deg
+0xA7 FORWARD limit: MISSING
+0xA7 REVERSE limit: MISSING
+Flash persistence: PASS
