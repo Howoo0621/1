@@ -1,0 +1,18 @@
+--cpu Cortex-M3
+".\objects_bootloader\bl_main.o"
+".\objects_bootloader\board_driver_1.o"
+".\objects_bootloader\system_apm32f10x_1.o"
+".\objects_bootloader\startup_apm32f103xb_1.o"
+".\objects_bootloader\ota_protocol_1.o"
+".\objects_bootloader\apm32f10x_bakpr_1.o"
+".\objects_bootloader\apm32f10x_can_1.o"
+".\objects_bootloader\apm32f10x_fmc_1.o"
+".\objects_bootloader\apm32f10x_gpio_1.o"
+".\objects_bootloader\apm32f10x_pmu_1.o"
+".\objects_bootloader\apm32f10x_rcm_1.o"
+".\objects_bootloader\apm32f10x_tmr_1.o"
+".\objects_bootloader\apm32f10x_usart_1.o"
+--strict --scatter ".\Objects_Bootloader\DC_Motor_Bootloader.sct"
+--summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
+--info sizes --info totals --info unused --info veneers
+--list ".\Listings_Bootloader\DC_Motor_Bootloader.map" -o .\Objects_Bootloader\DC_Motor_Bootloader.axf

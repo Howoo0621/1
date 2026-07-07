@@ -1,0 +1,85 @@
+<html>
+<body>
+<pre>
+<h1>µVision Build Log</h1>
+<h2>Tool Versions:</h2>
+IDE-Version: ¦ÌVision V5.43.1.0
+Copyright (C) 2025 ARM Ltd and ARM Germany GmbH. All rights reserved.
+License Information: 123 123, 123, LIC=----
+ 
+Tool Versions:
+Toolchain:       MDK-Lite  Version: 5.43.0.0
+Toolchain Path:  D:\programs\keil\ARM\ARMCLANG\Bin
+C Compiler:      ArmClang.exe V6.24
+Assembler:       Armasm.exe V6.24
+Linker/Locator:  ArmLink.exe V6.24
+Library Manager: ArmAr.exe V6.24
+Hex Converter:   FromElf.exe V6.24
+CPU DLL:         SARMCM3.DLL V5.43.0.0
+Dialog DLL:      DCM.DLL V1.17.5.0
+Target DLL:      STLink\ST-LINKIII-KEIL_SWO.dll V3.3.1.0
+Dialog DLL:      TCM.DLL V1.56.6.0
+ 
+<h2>Project:</h2>
+D:\workspace\my_first_project\puttreal-firmware-apm32\motor_control_apm32\app\Project\DC_Motor_APM32.uvprojx
+Project File Date:  07/07/2026
+
+<h2>Output:</h2>
+*** Using Compiler 'V6.24', folder: 'D:\programs\keil\ARM\ARMCLANG\Bin'
+Rebuild target 'DC_Motor_Bootloader'
+Note: source file '..\Source\board_driver.c' - object file renamed from '.\Objects_Bootloader\board_driver.o' to '.\Objects_Bootloader\board_driver_1.o'.
+Note: source file '..\Source\system_apm32f10x.c' - object file renamed from '.\Objects_Bootloader\system_apm32f10x.o' to '.\Objects_Bootloader\system_apm32f10x_1.o'.
+Note: source file '..\Libraries\Device\Geehy\APM32F10x\Source\arm\startup_apm32f103xb.s' - object file renamed from '.\Objects_Bootloader\startup_apm32f103xb.o' to '.\Objects_Bootloader\startup_apm32f103xb_1.o'.
+Note: source file '..\Libraries\Device\Geehy\APM32F10x\Source\arm\startup_apm32f103xb.s' - object file renamed from '.\Objects_Bootloader\startup_apm32f103xb.o' to '.\Objects_Bootloader\startup_apm32f103xb_1.o'.
+Note: source file '..\..\common\ota_protocol.c' - object file renamed from '.\Objects_Bootloader\ota_protocol.o' to '.\Objects_Bootloader\ota_protocol_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_bakpr.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_bakpr.o' to '.\Objects_Bootloader\apm32f10x_bakpr_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_can.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_can.o' to '.\Objects_Bootloader\apm32f10x_can_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_fmc.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_fmc.o' to '.\Objects_Bootloader\apm32f10x_fmc_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_gpio.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_gpio.o' to '.\Objects_Bootloader\apm32f10x_gpio_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_pmu.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_pmu.o' to '.\Objects_Bootloader\apm32f10x_pmu_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_rcm.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_rcm.o' to '.\Objects_Bootloader\apm32f10x_rcm_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_tmr.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_tmr.o' to '.\Objects_Bootloader\apm32f10x_tmr_1.o'.
+Note: source file '..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_usart.c' - object file renamed from '.\Objects_Bootloader\apm32f10x_usart.o' to '.\Objects_Bootloader\apm32f10x_usart_1.o'.
+compiling system_apm32f10x.c...
+assembling startup_apm32f103xb.s...
+compiling apm32f10x_gpio.c...
+compiling apm32f10x_rcm.c...
+compiling apm32f10x_bakpr.c...
+compiling apm32f10x_pmu.c...
+compiling board_driver.c...
+compiling ota_protocol.c...
+compiling apm32f10x_usart.c...
+compiling apm32f10x_fmc.c...
+compiling apm32f10x_can.c...
+compiling bl_main.c...
+compiling apm32f10x_tmr.c...
+linking...
+Program Size: Code=7716 RO-data=368 RW-data=4 ZI-data=1692  
+FromELF: creating hex file...
+".\Objects_Bootloader\DC_Motor_Bootloader.axf" - 0 Error(s), 0 Warning(s).
+
+<h2>Software Packages used:</h2>
+
+Package Vendor: ARM
+                https://www.keil.com/pack/ARM.CMSIS.6.3.0.pack
+                ARM::CMSIS@6.3.0
+                CMSIS (Common Microcontroller Software Interface Standard)
+   * Component: CORE Version: 6.2.0
+
+Package Vendor: Geehy
+                https://www.geehy.com/uploads/tool/Geehy.APM32F1xx_DFP.1.1.0.pack
+                Geehy::APM32F1xx_DFP@1.1.0
+                Geehy Semiconductor APM32F1 Series Device Support, Drivers and Examples
+
+<h2>Collection of Component include folders:</h2>
+  ./RTE/_DC_Motor_Bootloader
+  D:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include
+  D:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include
+
+<h2>Collection of Component Files used:</h2>
+
+   * Component: ARM::CMSIS:CORE@6.2.0
+Build Time Elapsed:  00:00:01
+</pre>
+</body>
+</html>
