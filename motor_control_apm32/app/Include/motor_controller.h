@@ -20,6 +20,8 @@ typedef struct
 
     uint16_t stall_counter;
     float stall_anchor_angle;
+    uint16_t fast_stall_counter;       /* fast-freeze counter (cycles) */
+    float    fast_stall_anchor;        /* fast-freeze anchor angle (deg) */
     uint32_t timeout_counter;
     int min_pwm;
     int timeout_ms;
