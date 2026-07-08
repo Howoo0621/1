@@ -45,7 +45,7 @@ set(HSE_VALUE      "8000000U" CACHE STRING "External oscillator frequency in Hz"
 
 option(BUILD_TEST_FIRMWARE "Compile the UART1 debug shell for HIL testing" OFF)
 option(MT6701_DIAG "Build the MT6701 bring-up diagnostic (replaces the control loop)" OFF)
-option(CAN_RAW_ECHO_DEBUG "Echo the safe CAN raw-echo test frame back unchanged (bench debug only)" ON)
+option(CAN_RAW_ECHO_DEBUG "Send a periodic raw CAN debug frame: ID 0x000 DLC 1 DATA 0x05 (bench debug only)" ON)
 set(APM32_APP_VERSION_MAJOR "1" CACHE STRING "APM32 application firmware major version")
 set(APM32_APP_VERSION_MINOR "0" CACHE STRING "APM32 application firmware minor version")
 set(APM32_APP_VERSION_PATCH "0" CACHE STRING "APM32 application firmware patch version")
@@ -102,7 +102,7 @@ if(BUILD_TEST_FIRMWARE)
     message(STATUS "BUILD_TEST_FIRMWARE=ON — linking UART debug shell")
 endif()
 if(CAN_RAW_ECHO_DEBUG)
-    message(STATUS "CAN_RAW_ECHO_DEBUG=ON - bench-only raw CAN echo enabled")
+    message(STATUS "CAN_RAW_ECHO_DEBUG=ON - bench-only periodic raw CAN debug TX enabled")
 endif()
 # test_shell.c is glob-picked from Source/*.c. When BUILD_TEST_FIRMWARE=OFF
 # the whole file is wrapped in `#ifdef TEST_BUILD` and compiles to an

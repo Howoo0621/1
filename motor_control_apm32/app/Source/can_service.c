@@ -28,7 +28,7 @@ static CAN_RxMessage_T s_pendingRx;
 static uint8_t s_hasPendingRx = 0U;
 static uint8_t s_subMode = 0U;
 
-#ifdef CAN_RAW_ECHO_DEBUG
+#if 0
 #define CAN_RAW_ECHO_TEST_EXT_CMD 0xEEU
 
 static bool CanServiceIsRawEchoTestFrame(const CAN_RxMessage_T *rx)
@@ -104,11 +104,6 @@ static void CanServiceRawEchoIfRequested(const CAN_RxMessage_T *rx)
 
     (void)CAN_TxMessage(CAN1, &txMsg);
 }
-#else
-static void CanServiceRawEchoIfRequested(const CAN_RxMessage_T *rx)
-{
-    (void)rx;
-}
 #endif
 
 static void CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
@@ -132,6 +127,31 @@ static void CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
 
     (void)CAN_TxMessage(CAN1, &txMsg);
 }
+
+#ifdef CAN_RAW_ECHO_DEBUG
+#define CAN_RAW_DEBUG_TX_PERIOD_MS 1000U
+#define CAN_RAW_DEBUG_TX_PAYLOAD   0x05U
+
+static void CanServiceRawDebugPoll(void)
+{
+    static uint8_t s_started = 0U;
+    static uint32_t s_lastTxMs = 0U;
+    uint8_t payload[1] = { CAN_RAW_DEBUG_TX_PAYLOAD };
+    uint32_t now = SystemTickGetMs();
+
+    if ((s_started == 0U) ||
+        ((uint32_t)(now - s_lastTxMs) >= CAN_RAW_DEBUG_TX_PERIOD_MS))
+    {
+        CanSendFrame(0U, payload, 1U);
+        s_lastTxMs = now;
+        s_started = 1U;
+    }
+}
+#else
+static void CanServiceRawDebugPoll(void)
+{
+}
+#endif
 
 /* ---- Master-driven enumeration (slave side) ------------------------------
  * The slave is passive: the ESP32 master assigns the id. We answer roll-calls
@@ -374,7 +394,6 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
             }
             CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rxMsg);
             CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
-            CanServiceRawEchoIfRequested(&rxMsg);
         }
 
         /* A directly-read frame may be a master enumeration frame (buffered
@@ -548,13 +567,13 @@ void CanServicePoll(void)
 {
     /* Emit a due ENUM_ACK (uid-backoff after a POLL/OFFER/ASSIGN). */
     CanServiceServiceAck();
+    CanServiceRawDebugPoll();
 
     if ((s_hasPendingRx == 0U) && (CAN_ReadStatusFlag(CAN1, CAN_FLAG_F0MP) != RESET))
     {
         CAN_RxMessage_T rx;
         CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rx);
         CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
-        CanServiceRawEchoIfRequested(&rx);
 
         /* Handle master enumeration frames inline; buffer everything else. */
         if (!CanServiceHandleEnum(&rx))
