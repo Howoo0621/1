@@ -338,7 +338,7 @@
             <v6Rtti>0</v6Rtti>
             <VariousControls>
               <MiscControls></MiscControls>
-              <Define>APM32F103xB,USE_STDPERIPH_DRIVER,TEST_BUILD,WITH_BOOTLOADER</Define>
+              <Define>APM32F103xB,USE_STDPERIPH_DRIVER,TEST_BUILD,WITH_BOOTLOADER,CAN_RAW_ECHO_DEBUG</Define>
               <Undefine></Undefine>
               <IncludePath>..\Libraries\APM32F10x_StdPeriphDriver\inc;..\Include;..\Libraries\CMSIS\Include;..\Libraries\Device\Geehy\APM32F10x\Include;..\..\common</IncludePath>
             </VariousControls>

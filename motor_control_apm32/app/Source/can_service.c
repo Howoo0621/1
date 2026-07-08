@@ -1,5 +1,6 @@
 #include "can_service.h"
 #include "app_config.h"
+#include "board_config.h"
 #include "board_driver.h"
 #include "sensor_mt6701.h"
 #include "adc_service.h"
@@ -8,6 +9,7 @@
 #include "control_protection.h"
 #include "node_id.h"
 #include "apm32f10x_can.h"
+#include "apm32f10x_gpio.h"
 #include <math.h>
 
     // #include "apm32f10x_usart.h"
@@ -106,7 +108,7 @@ static void CanServiceRawEchoIfRequested(const CAN_RxMessage_T *rx)
 }
 #endif
 
-static void CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
+static uint8_t CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
 {
     CAN_TxMessage_T txMsg;
     uint8_t i;
@@ -125,26 +127,43 @@ static void CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
         txMsg.data[i] = 0U;
     }
 
-    (void)CAN_TxMessage(CAN1, &txMsg);
+    return CAN_TxMessage(CAN1, &txMsg);
 }
 
 #ifdef CAN_RAW_ECHO_DEBUG
 #define CAN_RAW_DEBUG_TX_PERIOD_MS 1000U
 #define CAN_RAW_DEBUG_TX_PAYLOAD   0x05U
+#define CAN_RAW_DEBUG_LED_MS       ((uint32_t)LED_BLINK_DURATION * (uint32_t)CONTROL_LOOP_MS)
+#define CAN_TX_NO_MAILBOX          3U
 
 static void CanServiceRawDebugPoll(void)
 {
     static uint8_t s_started = 0U;
+    static uint8_t s_ledOn = 0U;
     static uint32_t s_lastTxMs = 0U;
+    static uint32_t s_ledOffDueMs = 0U;
     uint8_t payload[1] = { CAN_RAW_DEBUG_TX_PAYLOAD };
     uint32_t now = SystemTickGetMs();
+
+    if ((s_ledOn != 0U) && ((int32_t)(now - s_ledOffDueMs) >= 0))
+    {
+        GPIO_ResetBit(GPIOB, BOARD_LED_PIN);
+        s_ledOn = 0U;
+    }
 
     if ((s_started == 0U) ||
         ((uint32_t)(now - s_lastTxMs) >= CAN_RAW_DEBUG_TX_PERIOD_MS))
     {
-        CanSendFrame(0U, payload, 1U);
+        uint8_t mailbox = CanSendFrame(0U, payload, 1U);
         s_lastTxMs = now;
         s_started = 1U;
+
+        if (mailbox != CAN_TX_NO_MAILBOX)
+        {
+            GPIO_SetBit(GPIOB, BOARD_LED_PIN);
+            s_ledOffDueMs = now + CAN_RAW_DEBUG_LED_MS;
+            s_ledOn = 1U;
+        }
     }
 }
 #else

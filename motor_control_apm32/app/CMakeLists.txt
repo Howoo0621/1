@@ -45,7 +45,7 @@ set(HSE_VALUE      "8000000U" CACHE STRING "External oscillator frequency in Hz"
 
 option(BUILD_TEST_FIRMWARE "Compile the UART1 debug shell for HIL testing" OFF)
 option(MT6701_DIAG "Build the MT6701 bring-up diagnostic (replaces the control loop)" OFF)
-option(CAN_RAW_ECHO_DEBUG "Send a periodic raw CAN debug frame: ID 0x000 DLC 1 DATA 0x05 (bench debug only)" ON)
+option(CAN_RAW_ECHO_DEBUG "Send a periodic raw CAN debug frame: ID 0x000 DLC 1 DATA 0x05 (bench debug only)" OFF)
 set(APM32_APP_VERSION_MAJOR "1" CACHE STRING "APM32 application firmware major version")
 set(APM32_APP_VERSION_MINOR "0" CACHE STRING "APM32 application firmware minor version")
 set(APM32_APP_VERSION_PATCH "0" CACHE STRING "APM32 application firmware patch version")
