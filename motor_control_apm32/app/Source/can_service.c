@@ -28,6 +28,89 @@ static CAN_RxMessage_T s_pendingRx;
 static uint8_t s_hasPendingRx = 0U;
 static uint8_t s_subMode = 0U;
 
+#ifdef CAN_RAW_ECHO_DEBUG
+#define CAN_RAW_ECHO_TEST_EXT_CMD 0xEEU
+
+static bool CanServiceIsRawEchoTestFrame(const CAN_RxMessage_T *rx)
+{
+    uint8_t i;
+
+    if (rx == NULL)
+    {
+        return false;
+    }
+
+    /*
+     * 台架专用“原样回显”保护：
+     * 只允许这一条无动作测试帧触发 echo：
+     *   ID 0x000, DLC 8, Data 02 00 00 00 EE 00 00 00
+     * 这样能验证 APM CAN RX -> MCU -> CAN TX -> 收发器 -> 总线链路，
+     * 又不会把运动、急停、标定、OTA、枚举帧反弹到总线上。
+     */
+    if ((rx->typeID != CAN_TYPEID_STD) ||
+        (rx->remoteTxReq != CAN_RTXR_DATA) ||
+        (rx->stdID != MASTER_CAN_ID) ||
+        (rx->dataLengthCode != 8U))
+    {
+        return false;
+    }
+
+    if ((rx->data[0] != CAN_CMD_CONFIG) ||
+        (rx->data[1] != BROADCAST_ID) ||
+        (rx->data[4] != CAN_RAW_ECHO_TEST_EXT_CMD))
+    {
+        return false;
+    }
+
+    for (i = 2U; i < 8U; i++)
+    {
+        if ((i != 4U) && (rx->data[i] != 0U))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void CanServiceRawEchoIfRequested(const CAN_RxMessage_T *rx)
+{
+    CAN_TxMessage_T txMsg;
+    uint8_t i;
+
+    if (!CanServiceIsRawEchoTestFrame(rx))
+    {
+        return;
+    }
+
+    /*
+     * “完全一致”指同一个标准 ID、同一个 DLC、同 8 字节数据重新发送一帧。
+     * CAN 控制器不能把已接收的物理帧直接倒放，只能由 MCU 读出后再发一帧
+     * 内容完全相同的新帧。
+     */
+    txMsg.stdID = rx->stdID;
+    txMsg.extID = rx->extID;
+    txMsg.typeID = rx->typeID;
+    txMsg.remoteTxReq = rx->remoteTxReq;
+    txMsg.dataLengthCode = rx->dataLengthCode;
+    for (i = 0U; i < rx->dataLengthCode; i++)
+    {
+        txMsg.data[i] = rx->data[i];
+    }
+    for (; i < 8U; i++)
+    {
+        txMsg.data[i] = 0U;
+    }
+
+    (void)CAN_TxMessage(CAN1, &txMsg);
+}
+#else
+static void CanServiceRawEchoIfRequested(const CAN_RxMessage_T *rx)
+{
+    (void)rx;
+}
+#endif
+
 static void CanSendFrame(uint32_t stdId, const uint8_t *data, uint8_t len)
 {
     CAN_TxMessage_T txMsg;
@@ -291,6 +374,7 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
             }
             CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rxMsg);
             CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
+            CanServiceRawEchoIfRequested(&rxMsg);
         }
 
         /* A directly-read frame may be a master enumeration frame (buffered
@@ -470,6 +554,7 @@ void CanServicePoll(void)
         CAN_RxMessage_T rx;
         CAN_RxMessage(CAN1, CAN_RX_FIFO_0, &rx);
         CAN_ReleaseFIFO(CAN1, CAN_RX_FIFO_0);
+        CanServiceRawEchoIfRequested(&rx);
 
         /* Handle master enumeration frames inline; buffer everything else. */
         if (!CanServiceHandleEnum(&rx))
