@@ -16,13 +16,20 @@ static bool motor_ctrl_angle_is_valid(float angle)
 
 static float clamp_operating_angle(float angle)
 {
-    if (angle < ANGLE_CMD_MIN)
+    float min_angle = Mt6701CalibMinDeg() + ANGLE_LIMIT_MARGIN_REV_DEG;
+    float max_angle = Mt6701CalibMaxDeg() - ANGLE_LIMIT_MARGIN_FWD_DEG;
+
+    if (max_angle < min_angle)
     {
-        return ANGLE_CMD_MIN;
+        max_angle = min_angle;
     }
-    if (angle > ANGLE_CMD_MAX)
+    if (angle < min_angle)
     {
-        return ANGLE_CMD_MAX;
+        return min_angle;
+    }
+    if (angle > max_angle)
+    {
+        return max_angle;
     }
     return angle;
 }
@@ -137,13 +144,13 @@ float motor_ctrl_get_angle(void)
         return 0.0f;
     }
 
-    if (angle < ANGLE_CALIB_MIN_DEG)
+    if (angle < Mt6701CalibMinDeg())
     {
-        angle = ANGLE_CALIB_MIN_DEG;
+        angle = Mt6701CalibMinDeg();
     }
-    if (angle > ANGLE_CALIB_MAX_DEG)
+    if (angle > Mt6701CalibMaxDeg())
     {
-        angle = ANGLE_CALIB_MAX_DEG;
+        angle = Mt6701CalibMaxDeg();
     }
 
     return angle;

@@ -24,7 +24,9 @@ void enum_manager_init(void);
 void enum_manager_tick(uint32_t now_ms);
 
 /** Feed one ENUM_ACK observation from the CAN RX path.
- *  @param wait_tick  slave boot-time wait (ms); larger = powered earlier. */
+ *  @param wait_tick  slave boot age (ms) latched at this cycle's POLL
+ *                    broadcast; larger = powered earlier; 0 = no time info
+ *                    (legacy ACK or the slave has not heard a POLL yet). */
 void enum_manager_on_ack(uint8_t id, uint32_t uid, uint32_t wait_tick);
 
 /** Number of ids currently assigned to a present board (0..6). */

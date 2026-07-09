@@ -47,14 +47,15 @@
 #define DEFAULT_MIN_PWM 3500U
 #define PWM_SPEED_LIMIT 10000U
 
+/* Pre-calibration FALLBACK angle range only. Once a limit sweep has run, the
+ * calibrated range is [0, measured span] (the sensor sits on the output shaft,
+ * so mapped degrees are true physical degrees) and everything reads it at
+ * runtime via Mt6701CalibMinDeg()/Mt6701CalibMaxDeg(); the operating limits
+ * (command clamps) are that range shrunk by the margins below. */
 #define ANGLE_CALIB_MIN_DEG 0.0f
 #define ANGLE_CALIB_MAX_DEG 75.0f
 #define ANGLE_LIMIT_MARGIN_REV_DEG 1.5f
 #define ANGLE_LIMIT_MARGIN_FWD_DEG 3.5f
-#define ANGLE_OP_MIN_DEG (ANGLE_CALIB_MIN_DEG + ANGLE_LIMIT_MARGIN_REV_DEG)
-#define ANGLE_OP_MAX_DEG (ANGLE_CALIB_MAX_DEG - ANGLE_LIMIT_MARGIN_FWD_DEG)
-#define ANGLE_CMD_MIN ANGLE_OP_MIN_DEG
-#define ANGLE_CMD_MAX ANGLE_OP_MAX_DEG
 
 #define CALIBRATION_PWM 3000
 #define CALIBRATION_SETTLE_CYCLES 30U
@@ -85,7 +86,6 @@
 #define STALL_PROGRESS_DEG 0.5f
 #define ARRIVE_SPEED_THRESH 0.1f
 #define SENSOR_ERROR_THRESHOLD 3U
-#define LED_BLINK_DURATION 5U
 
 #define CAN_CMD_QUERY 0x00U
 #define CAN_CMD_CONTROL 0x01U

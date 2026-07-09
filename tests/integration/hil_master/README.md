@@ -46,8 +46,7 @@ Save the pytest stdout and a BLE-client session log as the issue's evidence.
 |------|------|--------|
 | B01 | `test_master.py::test_boot_banner_no_reboot_loop` | Banner after reset, then no panic / repeated banner (reboot loop). Measures banner latency. Skips auto-reset if DTR/RTS not wired to EN (falls back to a passive stability watch). |
 | B02 | `test_master.py::test_heartbeat_alive_and_period` | Periodic `{"status":"gateway_alive","id":0}`; measures the period (~1 s). |
-| B03 | `test_master.py::test_query_returns_json_status_report` | `{"action":"query"}` → `{"status":"queried"}`, no angle/height (gateway has no sensor). |
-| B03 | `test_master.py::test_can_bus_error_counters` | Parses the `[CAN] state=.. TEC=.. REC=..` diagnostics line; asserts no `BUS_OFF`, and TEC/REC = 0 on a populated bus (skips the zero-error check master-only when `rx=0`). |
+| B03 | `test_master.py::test_query_returns_json_status_report` | `{"action":"query"}` → `{"status":"queried"}`, no angle/height (gateway has no sensor). CAN health (no `BUS_OFF`, TEC/REC = 0) is checked manually from the ~1 Hz `[CAN] state=.. TEC=.. REC=..` diagnostics line. |
 | B04 | `test_ble.py::test_advertising_discoverable` | Name `VeryFun BLE` + service `0xFFE0` discoverable in < 5 s; measures discovery latency. |
 | B05 | `test_ble.py::test_gatt_characteristics_and_mtu` | TX `0xFFE1` (notify) / RX `0xFFE2` (write); negotiated MTU ≥ 247 (target 512). |
 | B06 | `test_init_robustness.py::test_survives_cleared_nvs` | After an NVS wipe, UART + CAN + heartbeat + query still work, no panic (manual). |

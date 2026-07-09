@@ -509,15 +509,22 @@ static void CalibrationUpdate(void)
                 motor_ctrl_emergency_stop(&s_motor);
 
                 rawDeg = s_calibReverseDeg;
+                spanDeg = SignedRawSpanDeg(rawDeg, s_calibForwardDeg);
                 /* Anchor the map by DIRECTION, not raw value: the reverse end
                  * stop (reached by -PWM) is always mapped angle 0 (height 0) and
                  * the forward end stop (reached by +PWM) is always the max (height
                  * 254). Mt6701SetAngleMap carries the signed raw span, so whether
                  * the sensor/magnet were installed with forward_raw > reverse_raw
                  * or the reverse, increasing height always drives the same physical
-                 * way (rotor outward). Both raw orderings are unit-tested. */
+                 * way (rotor outward). Both raw orderings are unit-tested.
+                 *
+                 * The mapped max is the MEASURED travel, not a fixed constant:
+                 * the sensor sits on the output shaft, so [0, spanDeg] gives true
+                 * physical degrees and the operating max angle automatically
+                 * follows each unit's real calibrated end stop. */
                 if (Mt6701SetAngleMap(s_calibReverseDeg, s_calibForwardDeg,
-                                       ANGLE_CALIB_MIN_DEG, ANGLE_CALIB_MAX_DEG) == 0U)
+                                       ANGLE_CALIB_MIN_DEG,
+                                       ANGLE_CALIB_MIN_DEG + spanDeg) == 0U)
                 {
                     CalibrationFail();
                     return;
@@ -527,10 +534,9 @@ static void CalibrationUpdate(void)
                     map.raw_at_min_deg = s_calibReverseDeg;
                     map.raw_at_max_deg = s_calibForwardDeg;
                     map.mapped_min_deg = ANGLE_CALIB_MIN_DEG;
-                    map.mapped_max_deg = ANGLE_CALIB_MAX_DEG;
+                    map.mapped_max_deg = ANGLE_CALIB_MIN_DEG + spanDeg;
                     (void)CalibStorageSave(&map);
                 }
-                spanDeg = SignedRawSpanDeg(rawDeg, s_calibForwardDeg);
                 CanServiceSendCalibrationResult(1U, s_calibReverseDeg, s_calibForwardDeg, spanDeg);
                 CanServiceSendFeedback(&s_motor, CAN_CMD_CONFIG, MOTOR_STATUS_IDLE);
                 SystemStateSet(SYSTEM_STATE_STOPPED);
@@ -783,7 +789,6 @@ static void RunControlLoop(void)
 {
     static uint32_t reportTimer = 0U;
     static uint32_t debugPrintTimer = 0U;
-    static uint8_t ledBlinkTimer = 0U;
     float nowAngle;
 
 #ifndef TEST_BUILD
@@ -805,10 +810,21 @@ static void RunControlLoop(void)
         {
             DebugUartSendString("CAN RX valid frame");
             DebugUartSendLineEnd();
-            GPIO_SetBit(GPIOB, BOARD_LED_PIN);
-            ledBlinkTimer = LED_BLINK_DURATION;
             ProcessCanCommand(&cmd);
         }
+    }
+
+    /* White status LED: lit while the motor is moving (a motion command in
+     * progress or a calibration sweep), off otherwise. Evaluated before the
+     * calibration early return so it tracks the sweep too. */
+    if ((s_motor.status_code == MOTOR_STATUS_RUNNING) ||
+        (s_calibState != CALIB_STATE_IDLE))
+    {
+        GPIO_SetBit(GPIOB, BOARD_LED_PIN);
+    }
+    else
+    {
+        GPIO_ResetBit(GPIOB, BOARD_LED_PIN);
     }
 
     nowAngle = motor_ctrl_get_angle();
@@ -904,15 +920,6 @@ static void RunControlLoop(void)
     }
 
     reportTimer += CONTROL_LOOP_MS;
-
-    if (ledBlinkTimer > 0U)
-    {
-        ledBlinkTimer--;
-        if (ledBlinkTimer == 0U)
-        {
-            GPIO_ResetBit(GPIOB, BOARD_LED_PIN);
-        }
-    }
 
     if (reportTimer >= (uint32_t)s_motor.report_ms)
     {
@@ -1042,7 +1049,9 @@ int main(void)
 
     BoardSetMotorPhase(0U);
     GPIO_SetBit(GPIOA, BOARD_DRV_SLEEP_PIN);
-    GPIO_SetBit(GPIOB, BOARD_LED_PIN);
+    /* Status LED off at idle (the bootloader may have left it on mid-blink).
+     * RunControlLoop() lights it while the motor is moving. */
+    GPIO_ResetBit(GPIOB, BOARD_LED_PIN);
 
     DebugUartSendString("Node init done id=");
     DebugUartSendUint(NodeIdGet());

@@ -153,7 +153,7 @@
         <div style="display: flex; gap: 10px;">
             <button id="btn-cali" class="btn-cali" onclick="confirmCalibration()">一键自标定</button>
             <button class="btn-query" onclick="sendCmd('query')">查询位置 (C)</button>
-            <button class="btn-estop" onclick="sendCmd('estop')">全局急停 (S)</button>
+            <button class="btn-estop" onclick="emergencyStopAll()">全局急停 (S)</button>
         </div>
     </div>
 
@@ -278,6 +278,7 @@
         
         <div style="display: flex; gap: 10px; margin-top: 15px;">
             <button class="btn-send" onclick="sendGroupCmd()">下发运动指令</button>
+            <button class="btn-estop" onclick="emergencyStopAll()">急停 · 停止所有电机</button>
         </div>
         
         <h3 style="margin-top: 25px;">高度记忆槽 (点击加载)</h3>
@@ -1165,15 +1166,22 @@
     
     function stopLoop() {
         if (!loopState.running) return;
-        
+
         loopState.shouldStop = true;
         loopState.paused = false;
         log('正在停止循环测试...', 'log-warning');
     }
 
+    /* 紧急停止：先中止本页正在运行的循环测试（防止急停后循环继续下发
+     * 运动指令），再向网关广播 estop 停止所有电机。 */
+    function emergencyStopAll() {
+        stopLoop();
+        sendCmd('estop');
+    }
+
     document.addEventListener('keydown', (e) => {
         if (document.activeElement.tagName !== 'INPUT') {
-            if (e.key.toLowerCase() === 's') sendCmd('estop');
+            if (e.key.toLowerCase() === 's') emergencyStopAll();
             if (e.key.toLowerCase() === 'c') sendCmd('query');
         }
     });

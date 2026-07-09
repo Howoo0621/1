@@ -6,7 +6,7 @@
  * boards claim id 1 -> 1..6), 2-way collision random-keep, missing-board slot
  * free + refill, dropped-roll-call carry-over, and a stable steady state.
  */
-#include "minunit.h"s
+#include "minunit.h"
 #include "enum_logic.h"
 
 #include <string.h>
@@ -167,28 +167,28 @@ static void test_stable_steady_state(void)
     }
 }
 
-/* Production path: larger wait_tick means the board powered earlier, so it
+/* Production path: smaller boot_est means the board powered earlier, so it
  * receives the lower physical-order id. */
-static void test_by_time_orders_descending_wait_tick(void)
+static void test_by_time_orders_ascending_boot_est(void)
 {
     enum_state_t st; enum_logic_init(&st);
     enum_obs_t obs[] = {
         { 1, 0xA1, 30, 1000 },
-        { 1, 0xB2, 20, 1030 },
-        { 1, 0xC3, 10, 1015 },
+        { 1, 0xB2, 20, 970 },
+        { 1, 0xC3, 10, 985 },
     };
     enum_plan_t p = run_time(&st, obs, 3);
 
-    CHECK(holds(&st, 1, 0xB2), "by-time: largest tick gets id 1");
-    CHECK(holds(&st, 2, 0xC3), "by-time: middle tick gets id 2");
-    CHECK(holds(&st, 3, 0xA1), "by-time: smallest tick gets id 3");
-    CHECK(st.holder_wait_tick[1] == 1030, "id 1 stores tick");
-    CHECK(st.holder_wait_tick[2] == 1015, "id 2 stores tick");
-    CHECK(st.holder_wait_tick[3] == 1000, "id 3 stores tick");
+    CHECK(holds(&st, 1, 0xB2), "by-time: earliest boot gets id 1");
+    CHECK(holds(&st, 2, 0xC3), "by-time: middle boot gets id 2");
+    CHECK(holds(&st, 3, 0xA1), "by-time: latest boot gets id 3");
+    CHECK(st.holder_boot_est[1] == 970, "id 1 stores boot_est");
+    CHECK(st.holder_boot_est[2] == 985, "id 2 stores boot_est");
+    CHECK(st.holder_boot_est[3] == 1000, "id 3 stores boot_est");
     CHECK(p.num_assigns == 2, "by-time: non-id1 boards get assign actions");
 }
 
-/* Before a full roster locks, a later observation with an earlier power-on tick
+/* Before a full roster locks, a later observation with an earlier boot estimate
  * can correct an already-assigned id. This is what keeps a missed first ACK from
  * permanently locking the wrong physical order. */
 static void test_by_time_late_board_can_renumber_before_lock(void)
@@ -202,7 +202,7 @@ static void test_by_time_late_board_can_renumber_before_lock(void)
 
     enum_obs_t second[] = {
         { 1, 0xA1, 20, 1000 },
-        { 2, 0xB2, 21, 1040 },
+        { 2, 0xB2, 21, 960 },
     };
     enum_plan_t p = run_time(&st, second, 2);
 
@@ -211,9 +211,50 @@ static void test_by_time_late_board_can_renumber_before_lock(void)
     CHECK(p.num_assigns == 2, "renumber emits assign for both changed ids");
 }
 
-/* If two boards report the same wait_tick, physical order is no longer
+/* Boot estimates from different cycles stay comparable: a board carried from a
+ * previous cycle (not observed now) keeps its stored boot_est and is ordered
+ * against fresh observations by that value, not by when it was last heard. */
+static void test_by_time_carried_board_compares_across_cycles(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t first[] = {
+        { 1, 0xA1, 10, 500 },
+        { 1, 0xB2, 11, 530 },
+    };
+    run_time(&st, first, 2);
+    CHECK(holds(&st, 1, 0xA1) && holds(&st, 2, 0xB2), "initial order A,B");
+
+    /* Next cycle: A misses the roll-call (carried), a new board C reports an
+     * earlier boot than B but later than A. */
+    enum_obs_t second[] = {
+        { 2, 0xB2, 20, 530 },
+        { 1, 0xC3, 21, 515 },
+    };
+    run_time(&st, second, 2);
+    CHECK(holds(&st, 1, 0xA1), "carried A keeps id 1 by stored boot_est");
+    CHECK(holds(&st, 2, 0xC3), "new C slots between A and B");
+    CHECK(holds(&st, 3, 0xB2), "B moves to id 3");
+}
+
+/* The 24-bit boot_est wraps mod 2^24; ordering must use the signed circular
+ * difference, so a board just before the wrap sorts earlier than one just
+ * after it. */
+static void test_by_time_boot_est_wraparound(void)
+{
+    enum_state_t st; enum_logic_init(&st);
+    enum_obs_t obs[] = {
+        { 1, 0xA1, 10, 0x000010 },   /* booted just after the wrap   */
+        { 1, 0xB2, 11, 0xFFFFF0 },   /* booted just before the wrap  */
+    };
+    run_time(&st, obs, 2);
+
+    CHECK(holds(&st, 1, 0xB2), "wrap: pre-wrap boot sorts first");
+    CHECK(holds(&st, 2, 0xA1), "wrap: post-wrap boot sorts second");
+}
+
+/* If two boards report the same boot estimate, physical order is no longer
  * knowable from timing; the implementation falls back to UID order. */
-static void test_by_time_equal_tick_falls_back_to_uid(void)
+static void test_by_time_equal_boot_est_falls_back_to_uid(void)
 {
     enum_state_t st; enum_logic_init(&st);
     enum_obs_t obs[] = {
@@ -223,26 +264,38 @@ static void test_by_time_equal_tick_falls_back_to_uid(void)
     };
     run_time(&st, obs, 3);
 
-    CHECK(holds(&st, 1, 0x10), "equal tick: lowest uid gets id 1");
-    CHECK(holds(&st, 2, 0x20), "equal tick: middle uid gets id 2");
-    CHECK(holds(&st, 3, 0x30), "equal tick: highest uid gets id 3");
+    CHECK(holds(&st, 1, 0x10), "equal boot_est: lowest uid gets id 1");
+    CHECK(holds(&st, 2, 0x20), "equal boot_est: middle uid gets id 2");
+    CHECK(holds(&st, 3, 0x30), "equal boot_est: highest uid gets id 3");
 }
 
-/* Legacy 5-byte ACKs have wait_tick=0. In that case by-time cannot know
- * physical order, so it uses ACK arrival order as the compatibility fallback. */
-static void test_by_time_zero_tick_falls_back_to_arrival_order(void)
+/* Legacy 5-byte ACKs (or a slave that has not heard a POLL yet) carry no time
+ * info: boot_est is ENUM_BOOT_EST_NONE. In that case by-time cannot know
+ * physical order, so it uses ACK arrival order as the compatibility fallback,
+ * after all time-carrying boards. */
+static void test_by_time_no_time_info_falls_back_to_arrival_order(void)
 {
     enum_state_t st; enum_logic_init(&st);
     enum_obs_t obs[] = {
-        { 1, 0xA1, 30, 0 },
-        { 1, 0xB2, 10, 0 },
-        { 1, 0xC3, 20, 0 },
+        { 1, 0xA1, 30, ENUM_BOOT_EST_NONE },
+        { 1, 0xB2, 10, ENUM_BOOT_EST_NONE },
+        { 1, 0xC3, 20, ENUM_BOOT_EST_NONE },
     };
     run_time(&st, obs, 3);
 
-    CHECK(holds(&st, 1, 0xB2), "zero tick: earliest arrival gets id 1");
-    CHECK(holds(&st, 2, 0xC3), "zero tick: next arrival gets id 2");
-    CHECK(holds(&st, 3, 0xA1), "zero tick: latest arrival gets id 3");
+    CHECK(holds(&st, 1, 0xB2), "no time info: earliest arrival gets id 1");
+    CHECK(holds(&st, 2, 0xC3), "no time info: next arrival gets id 2");
+    CHECK(holds(&st, 3, 0xA1), "no time info: latest arrival gets id 3");
+
+    /* A board WITH a boot estimate always sorts before untimed boards. */
+    enum_obs_t mixed[] = {
+        { 1, 0xA1, 40, ENUM_BOOT_EST_NONE },
+        { 2, 0xB2, 41, ENUM_BOOT_EST_NONE },
+        { 3, 0xC3, 42, ENUM_BOOT_EST_NONE },
+        { 4, 0xD4, 43, 5000 },
+    };
+    run_time(&st, mixed, 4);
+    CHECK(holds(&st, 1, 0xD4), "timed board sorts before all untimed boards");
 }
 
 int main(void)
@@ -255,9 +308,11 @@ int main(void)
     RUN(test_missing_board_freed_and_refilled);
     RUN(test_dropped_rollcall_tolerated);
     RUN(test_stable_steady_state);
-    RUN(test_by_time_orders_descending_wait_tick);
+    RUN(test_by_time_orders_ascending_boot_est);
     RUN(test_by_time_late_board_can_renumber_before_lock);
-    RUN(test_by_time_equal_tick_falls_back_to_uid);
-    RUN(test_by_time_zero_tick_falls_back_to_arrival_order);
+    RUN(test_by_time_carried_board_compares_across_cycles);
+    RUN(test_by_time_boot_est_wraparound);
+    RUN(test_by_time_equal_boot_est_falls_back_to_uid);
+    RUN(test_by_time_no_time_info_falls_back_to_arrival_order);
     return SUMMARY();
 }

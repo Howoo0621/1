@@ -414,7 +414,7 @@ uint8_t Mt6701SetAngleMap(float rawAtMinDeg, float rawAtMaxDeg,
                           float mappedMinDeg, float mappedMaxDeg)
 {
     float span = Mt6701SignedAngleDelta(rawAtMinDeg, rawAtMaxDeg);
-    if (fabsf(span) < 1.0f)
+    if ((fabsf(span) < 1.0f) || ((mappedMaxDeg - mappedMinDeg) < 1.0f))
     {
         s_angleMapValid = 0U;
         return 0U;
@@ -439,6 +439,16 @@ void Mt6701ClearAngleMap(void)
 uint8_t Mt6701AngleMapIsValid(void)
 {
     return s_angleMapValid;
+}
+/* Calibrated logical angle range; before a valid calibration exists these
+ * fall back to the compile-time defaults so the node stays drivable. */
+float Mt6701CalibMinDeg(void)
+{
+    return (s_angleMapValid != 0U) ? s_mappedMinDeg : ANGLE_CALIB_MIN_DEG;
+}
+float Mt6701CalibMaxDeg(void)
+{
+    return (s_angleMapValid != 0U) ? s_mappedMaxDeg : ANGLE_CALIB_MAX_DEG;
 }
 float Mt6701GetRawAtMinDeg(void)
 {

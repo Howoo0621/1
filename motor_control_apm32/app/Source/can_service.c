@@ -61,25 +61,33 @@ static uint32_t s_ackDueMs   = 0U;   /* when the pending ACK is due            *
 static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff */
 
 /* ---- Boot-time tick counter for physical-position enumeration ----
- * s_tickStart:    captured once near the start of app boot.
- * s_tickLocked:   frozen when the first ENUM_POLL arrives (all nodes get
- *                 the broadcast simultaneously, so the tick delta reflects
- *                 power-on order: larger = powered earlier).
- * s_tickRunning:  1 while counting, 0 after the first POLL freezes the tick. */
+ * s_tickStart:   captured once near the start of app boot.
+ * s_tickLatched: boot age (now - s_tickStart) re-latched on EVERY ENUM_POLL.
+ *                POLL is a broadcast, so all nodes latch at the same instant
+ *                and the latched ages of one poll cycle compare exactly:
+ *                larger = powered earlier. Re-latching every cycle (instead of
+ *                freezing on the first POLL) keeps ages from different cycles
+ *                anchored to a poll the master knows the send time of, so a
+ *                node that boots late or loses one POLL to a full RX FIFO is
+ *                never compared against ages latched at a different poll —
+ *                that mismatch used to inflate its age by whole poll periods
+ *                and push it to the front of the id order.
+ *                0 = never latched (no POLL heard yet). */
 static uint32_t s_tickStart   = 0U;
-static uint32_t s_tickLocked  = 0U;
-static uint8_t  s_tickRunning = 0U;
+static uint32_t s_tickLatched = 0U;
+static uint8_t  s_tickStarted = 0U;
 
 void CanServiceBootTickStart(void)
 {
-    if (s_tickRunning == 0U && s_tickLocked == 0U)
+    if (s_tickStarted == 0U)
     {
         s_tickStart   = SystemTickGetMs();
-        s_tickRunning = 1U;
+        s_tickStarted = 1U;
     }
 }
 
-/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=boot_tick LE24. */
+/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=boot age LE24 (ms, latched
+ * at the most recent ENUM_POLL; 0 = no POLL heard yet). */
 static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
 {
     uint8_t d[8];
@@ -88,9 +96,9 @@ static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
     d[2] = (uint8_t)((uid >> 8) & 0xFFU);
     d[3] = (uint8_t)((uid >> 16) & 0xFFU);
     d[4] = (uint8_t)((uid >> 24) & 0xFFU);
-    d[5] = (uint8_t)(s_tickLocked & 0xFFU);
-    d[6] = (uint8_t)((s_tickLocked >> 8) & 0xFFU);
-    d[7] = (uint8_t)((s_tickLocked >> 16) & 0xFFU);
+    d[5] = (uint8_t)(s_tickLatched & 0xFFU);
+    d[6] = (uint8_t)((s_tickLatched >> 8) & 0xFFU);
+    d[7] = (uint8_t)((s_tickLatched >> 16) & 0xFFU);
     CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 8U);
 }
 
@@ -139,15 +147,18 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
     }
 
     /* Roll-call: a provisioned node answers with its id + uid.
-     * The broadcast POLL also freezes the boot-time tick counter on every
-     * node simultaneously, so the accumulated tick reflects power-on order. */
+     * The broadcast POLL also latches the boot age on every node
+     * simultaneously, so the latched ages of one cycle reflect power-on
+     * order: larger = powered earlier. */
     if (rx->stdID == CAN_STD_ID_ENUM_POLL)
     {
-        /* Freeze tick on the first POLL received. */
-        if (s_tickRunning != 0U)
+        if (s_tickStarted != 0U)
         {
-            s_tickLocked  = SystemTickGetMs() - s_tickStart;
-            s_tickRunning = 0U;
+            s_tickLatched = (SystemTickGetMs() - s_tickStart) & 0xFFFFFFU;
+            if (s_tickLatched == 0U)
+            {
+                s_tickLatched = 1U;   /* 0 is reserved for "no POLL heard" */
+            }
         }
         uint8_t myId = NodeIdGet();
         if ((myId >= NODE_ID_MIN) && (myId <= NODE_ID_MAX))
@@ -330,10 +341,12 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
             return false;
         }
 
+        /* posRaw 0..65535 spans the CALIBRATED travel, so full-scale commands
+         * always mean full physical travel regardless of this unit's span. */
         posRaw = (uint16_t)(((uint16_t)rxMsg.data[2] << 8) | rxMsg.data[3]);
-        cmd->target_angle = ANGLE_CALIB_MIN_DEG +
+        cmd->target_angle = Mt6701CalibMinDeg() +
                             ((float)posRaw / 65535.0f) *
-                            (ANGLE_CALIB_MAX_DEG - ANGLE_CALIB_MIN_DEG);
+                            (Mt6701CalibMaxDeg() - Mt6701CalibMinDeg());
         cmd->value = (int16_t)(((uint16_t)rxMsg.data[4] << 8) | rxMsg.data[5]);
     }
     else if (cmd->base_mode == CAN_CMD_CONFIG)
@@ -374,17 +387,17 @@ void CanServiceSendFeedback(const motor_ctrl_t *ctrl, uint8_t baseMode, uint8_t 
         s_subMode = ctrl->sub_mode;
     }
 
-    if (angle < ANGLE_CALIB_MIN_DEG)
+    if (angle < Mt6701CalibMinDeg())
     {
-        angle = ANGLE_CALIB_MIN_DEG;
+        angle = Mt6701CalibMinDeg();
     }
-    if (angle > ANGLE_CALIB_MAX_DEG)
+    if (angle > Mt6701CalibMaxDeg())
     {
-        angle = ANGLE_CALIB_MAX_DEG;
+        angle = Mt6701CalibMaxDeg();
     }
 
-    posRaw = (uint16_t)(((angle - ANGLE_CALIB_MIN_DEG) /
-                         (ANGLE_CALIB_MAX_DEG - ANGLE_CALIB_MIN_DEG)) * 65535.0f);
+    posRaw = (uint16_t)(((angle - Mt6701CalibMinDeg()) /
+                         (Mt6701CalibMaxDeg() - Mt6701CalibMinDeg())) * 65535.0f);
 
     payload[0] = (uint8_t)((statusCode << 5) | ((s_subMode & 0x03U) << 2) | (baseMode & 0x03U));
     payload[1] = 0U;

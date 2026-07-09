@@ -10,7 +10,7 @@ typedef struct {
     uint8_t  miss;
     uint8_t  observed;
     uint32_t uid;
-    uint32_t wait_tick;
+    uint32_t boot_est;
     uint32_t arrival_ms;
 } enum_known_t;
 
@@ -79,11 +79,13 @@ void enum_logic_process(enum_state_t *st,
     }
 
     uint32_t new_holder[ENUM_MAX_NODES + 1];
-    uint32_t new_wait_tick[ENUM_MAX_NODES + 1];
+    uint32_t new_boot_est[ENUM_MAX_NODES + 1];
     uint8_t  new_miss[ENUM_MAX_NODES + 1];
     memset(new_holder, 0, sizeof(new_holder));
-    memset(new_wait_tick, 0, sizeof(new_wait_tick));
     memset(new_miss, 0, sizeof(new_miss));
+    for (int id = 0; id <= ENUM_MAX_NODES; id++) {
+        new_boot_est[id] = ENUM_BOOT_EST_NONE;
+    }
 
     uint32_t relocate[ENUM_MAX_NODES];
     int      n_reloc = 0;
@@ -103,7 +105,7 @@ void enum_logic_process(enum_state_t *st,
             if (old != 0 && !uid_observed(obs, n_obs, old) &&
                 (uint8_t)(st->miss[id] + 1) < miss_threshold) {
                 new_holder[id] = old;
-                new_wait_tick[id] = st->holder_wait_tick[id];
+                new_boot_est[id] = st->holder_boot_est[id];
                 new_miss[id] = (uint8_t)(st->miss[id] + 1);
             }
         }
@@ -123,7 +125,7 @@ void enum_logic_process(enum_state_t *st,
     }
 
     memcpy(st->holder_uid, new_holder, sizeof(new_holder));
-    memcpy(st->holder_wait_tick, new_wait_tick, sizeof(new_wait_tick));
+    memcpy(st->holder_boot_est, new_boot_est, sizeof(new_boot_est));
     memcpy(st->miss, new_miss, sizeof(new_miss));
     st->stable_cycles = 0;
     st->roster_locked = 0;
@@ -141,18 +143,30 @@ static int find_known_uid(const enum_known_t *known, int n_known, uint32_t uid)
     return -1;
 }
 
+/* Signed circular difference of two 24-bit boot instants: negative means `a`
+ * is earlier than `b`. Valid while true boot times lie within +/-2^23 ms
+ * (~2.3 h) of each other, which the power-on cascade guarantees. */
+static int32_t boot_est_diff(uint32_t a, uint32_t b)
+{
+    return (int32_t)(((a - b + 0x800000u) & 0xFFFFFFu)) - 0x800000;
+}
+
 static bool known_should_swap(const enum_known_t *left, const enum_known_t *right)
 {
-    if ((left->wait_tick != 0) && (right->wait_tick != 0)) {
-        if (left->wait_tick != right->wait_tick) {
-            return left->wait_tick < right->wait_tick;
+    bool l_timed = (left->boot_est != ENUM_BOOT_EST_NONE);
+    bool r_timed = (right->boot_est != ENUM_BOOT_EST_NONE);
+
+    if (l_timed && r_timed) {
+        int32_t d = boot_est_diff(left->boot_est, right->boot_est);
+        if (d != 0) {
+            return d > 0;   /* earlier boot first */
         }
-    } else if ((left->wait_tick == 0) && (right->wait_tick == 0)) {
+    } else if (!l_timed && !r_timed) {
         if (left->arrival_ms != right->arrival_ms) {
             return left->arrival_ms > right->arrival_ms;
         }
     } else {
-        return (left->wait_tick == 0) && (right->wait_tick != 0);
+        return !l_timed && r_timed;   /* timed boards sort before untimed */
     }
 
     return left->uid > right->uid;
@@ -181,13 +195,15 @@ void enum_logic_process_by_time(enum_state_t *st,
     int n_observed = 0;
     uint32_t old_holder[ENUM_MAX_NODES + 1];
     uint32_t new_holder[ENUM_MAX_NODES + 1];
-    uint32_t new_wait_tick[ENUM_MAX_NODES + 1];
+    uint32_t new_boot_est[ENUM_MAX_NODES + 1];
     uint8_t new_miss[ENUM_MAX_NODES + 1];
 
     memcpy(old_holder, st->holder_uid, sizeof(old_holder));
     memset(new_holder, 0, sizeof(new_holder));
-    memset(new_wait_tick, 0, sizeof(new_wait_tick));
     memset(new_miss, 0, sizeof(new_miss));
+    for (int id = 0; id <= ENUM_MAX_NODES; id++) {
+        new_boot_est[id] = ENUM_BOOT_EST_NONE;
+    }
     plan->num_assigns = 0;
 
     for (int id = 1; id <= ENUM_MAX_NODES; id++) {
@@ -196,7 +212,7 @@ void enum_logic_process_by_time(enum_state_t *st,
             known[n_known].miss = st->miss[id];
             known[n_known].observed = 0;
             known[n_known].uid = st->holder_uid[id];
-            known[n_known].wait_tick = st->holder_wait_tick[id];
+            known[n_known].boot_est = st->holder_boot_est[id];
             known[n_known].arrival_ms = UINT32_MAX;
             n_known++;
         }
@@ -213,9 +229,10 @@ void enum_logic_process_by_time(enum_state_t *st,
                 known[found].id = obs[i].id;
                 known[found].arrival_ms = obs[i].arrival_ms;
             }
-            if ((obs[i].wait_tick != 0) &&
-                ((known[found].wait_tick == 0) || (st->roster_locked == 0))) {
-                known[found].wait_tick = obs[i].wait_tick;
+            if ((obs[i].boot_est != ENUM_BOOT_EST_NONE) &&
+                ((known[found].boot_est == ENUM_BOOT_EST_NONE) ||
+                 (st->roster_locked == 0))) {
+                known[found].boot_est = obs[i].boot_est;
             }
             known[found].miss = 0;
             known[found].observed = 1;
@@ -224,7 +241,7 @@ void enum_logic_process_by_time(enum_state_t *st,
             known[n_known].miss = 0;
             known[n_known].observed = 1;
             known[n_known].uid = obs[i].uid;
-            known[n_known].wait_tick = obs[i].wait_tick;
+            known[n_known].boot_est = obs[i].boot_est;
             known[n_known].arrival_ms = obs[i].arrival_ms;
             n_known++;
         }
@@ -260,7 +277,7 @@ void enum_logic_process_by_time(enum_state_t *st,
     for (int i = 0; i < n_known; i++) {
         uint8_t desired_id = (uint8_t)(i + 1);
         new_holder[desired_id] = known[i].uid;
-        new_wait_tick[desired_id] = known[i].wait_tick;
+        new_boot_est[desired_id] = known[i].boot_est;
         new_miss[desired_id] = known[i].miss;
 
         if ((known[i].id != desired_id) &&
@@ -272,7 +289,7 @@ void enum_logic_process_by_time(enum_state_t *st,
     }
 
     memcpy(st->holder_uid, new_holder, sizeof(new_holder));
-    memcpy(st->holder_wait_tick, new_wait_tick, sizeof(new_wait_tick));
+    memcpy(st->holder_boot_est, new_boot_est, sizeof(new_boot_est));
     memcpy(st->miss, new_miss, sizeof(new_miss));
 
     bool roster_full = (n_known == ENUM_MAX_NODES);

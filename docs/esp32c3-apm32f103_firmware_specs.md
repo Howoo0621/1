@@ -224,12 +224,13 @@ typedef struct {
 Mechanism (`app_config.h:11-35`, `can_service.c`):
 
 - A slave powers up in the **UNSET (0)** state, **does not respond to motor commands**, and keeps its id in RAM only.
-- The master broadcasts **`ENUM_POLL` (0x7E3)** to roll-call → assigned slaves reply **`ENUM_ACK`(id, uid)**.
+- The slave starts a boot-age counter early in `main()` and **re-latches it at every `ENUM_POLL`** it hears (POLL is a broadcast, so all boards latch simultaneously); the latched age rides in `ENUM_ACK[5..7]` (LE24 ms) and gives the master the physical power-on order of the PMOS cascade (see §19).
+- The master broadcasts **`ENUM_POLL` (0x7E3)** to roll-call → assigned slaves reply **`ENUM_ACK`(id, uid, boot age)**.
 - The master broadcasts **`ENUM_OFFER` (0x7E0, data[0]=id)** → an UNSET slave provisionally takes that id and ACKs.
 - On an id collision, the master broadcasts **`ENUM_ASSIGN` (0x7E2, [0]=new id, [1..4]=target uid32)** to relocate it directionally.
 - **Back-off**: on receiving POLL/OFFER a slave waits `(uid XOR s_ackSeq) % NODE_ID_ENUM_ACK_SPREAD_MS` (a 48 ms window) before replying, staggering bus collisions; residual collisions are resolved by the master with ASSIGN.
 
-The scheme is independent of power-on order, so it is robust to soft resets (e.g. OTA) that bypass the PMOS power-on cascade. `ENUM_ACK` carries the 32-bit chip UID so the master can tell the two boards apart. Hardware-validated: a clean 1–6 enumeration (after fixing the ACK back-off hash).
+Id **assignment** works without power-on order (robust to soft resets, e.g. OTA, that bypass the PMOS power-on cascade); the id **ordering** uses the boot-age latch so ids 1–6 follow the physical cascade position. Once the roster locks, a soft-rebooted board keeps its id (matched by UID). `ENUM_ACK` carries the 32-bit chip UID so the master can tell two boards apart. Hardware-validated: a clean 1–6 enumeration (after fixing the ACK back-off hash).
 
 Bootloader fallback: if the app never ran (e.g. a recovery scenario), the bootloader defaults to `MY_MOTOR_ID`(1); a broadcast OTA (node=0xFF) still reaches it.
 
@@ -245,14 +246,24 @@ An absolute magnetic encoder, 14-bit angle (0–16383 counts = 0–360°), read 
 
 **Angle mapping**: calibration stores `raw_at_min_deg` / `raw_at_max_deg`; linear interpolation maps raw counts into the operating window. On a read failure the error count increments; above `SENSOR_ERROR_THRESHOLD=3` (`app_config.h:87`) it reports `MOTOR_STATUS_SENSOR_ERROR`.
 
-### 7.1 Angle window (`app_config.h:50-57`)
+### 7.1 Angle window (`app_config.h:50-58`)
+
+The angle range is **runtime, calibration-derived**: a limit sweep maps the raw
+end stops to `[0, measured span]` (the MT6701 sits on the output shaft, so
+mapped degrees are true physical degrees), and the range is read via
+`Mt6701CalibMinDeg()` / `Mt6701CalibMaxDeg()`. The motion-control command clamp
+is that range shrunk by the fixed safety margins, so the max operating angle
+automatically follows each unit's calibrated maximum. CAN `pos_raw` (0–65535)
+is normalized over the calibrated range, i.e. full scale = full calibrated
+travel on every unit.
 
 ```
-ANGLE_CALIB_MIN_DEG = 0.0°      calibration raw lower bound
-ANGLE_CALIB_MAX_DEG = 75.0°     calibration raw upper bound
+ANGLE_CALIB_MIN_DEG = 0.0°      pre-calibration fallback lower bound
+ANGLE_CALIB_MAX_DEG = 75.0°     pre-calibration fallback upper bound
 ANGLE_LIMIT_MARGIN_REV_DEG = 1.5°   reverse safety margin
 ANGLE_LIMIT_MARGIN_FWD_DEG = 3.5°   forward safety margin
-→ operating window ANGLE_OP_MIN ≈ 1.5°, ANGLE_OP_MAX ≈ 71.5°
+→ operating window = [calib_min + 1.5°, calib_max − 3.5°]
+  (≈ 1.5°–71.5° only before a calibration exists, i.e. with the 75° fallback)
 ```
 
 ---
@@ -605,7 +616,7 @@ The master sends all frames via `gateway_can_send_checked(id, data, len, retries
 
 | Command | `data[0]` | Payload | Source |
 |---------|-----------|---------|--------|
-| Motion (per motor) | `0x05` | `[1]`=motor_id, `[2:3]`=pos_raw (big-endian, angle 0–75° normalized to 0–65535), `[4:5]`=speed (big-endian) | `gateway.c` `start_next_motor()` |
+| Motion (per motor) | `0x05` | `[1]`=motor_id, `[2:3]`=pos_raw (big-endian, normalized 0–65535 over the slave's calibrated travel; the gateway encodes from its nominal 0–75° scale), `[4:5]`=speed (big-endian) | `gateway.c` `start_next_motor()` |
 | Config broadcast | `0x02` | `[2:3]`=min_pwm, `[6]`=timeout_s, `[7]`=report_s | `gateway.c` `handle_cfg()` |
 | Calibration broadcast | `0x02` | `[4]`=`CAN_CONFIG_CMD_CALIBRATE(0xA5)` | `gateway.c:189-208` |
 | Emergency stop | `0x03` | — | `gateway.c` `handle_estop()` |
@@ -758,11 +769,13 @@ During an `OTA`/`OTABL` transfer the host UART carries the binary XMODEM stream,
 
 Pairs with §6 (slave side). The master drives it via `enum_manager`, with the pure logic in `enum_logic` (host-side unit-testable, `test_enum_logic` 41/41 passing):
 
-1. Broadcast **`ENUM_POLL` (0x7E3)** to roll-call (empty frame).
-2. Slaves reply **`ENUM_ACK` (0x7E1)** `[id, uid32]`.
-3. `enum_logic` folds the observations: detects **conflicts** (multiple UIDs on one id → keep one at random, relocate the rest) and **missing** (no ACK for several cycles → release the id).
-4. For each conflict it broadcasts **`ENUM_ASSIGN` (0x7E2)** `[target id, target uid32]`.
-5. Once all are ready it patrols at ~1 Hz; paused during OTA/calibration.
+1. Broadcast **`ENUM_POLL` (0x7E3)** to roll-call (empty frame). The master records the POLL send time; every slave latches its boot age (ms since app start) at the same broadcast instant.
+2. Slaves reply **`ENUM_ACK` (0x7E1)** `[id, uid32, boot age LE24]` (age 0 = no POLL heard yet / legacy 5-byte ACK).
+3. `enum_manager` converts each report to an absolute **boot-instant estimate** in the master clock — `boot_est = POLL send time − reported age` (mod 2²⁴ ms) — so reports from different cycles stay comparable; `enum_logic` then dedups by UID, sorts ascending `boot_est` (signed 24-bit circular compare; earliest boot = id 1 = electrically closest to the master), and folds **conflicts** (multiple UIDs on one id → keep one, relocate the rest) and **missing** boards (no ACK for several cycles → release the id).
+4. For each relocation it broadcasts **`ENUM_ASSIGN` (0x7E2)** `[target id, target uid32]`.
+5. Once all are ready it patrols at ~1 Hz; paused during OTA/calibration. The roster locks after 3 stable full cycles; a locked roster no longer re-sorts (a soft-rebooted board keeps its id).
+
+> **Why latch-per-POLL, not freeze-on-first-POLL**: the original by-time scheme froze the slave's boot counter at the *first* POLL the slave received. Boards booting after the master's first POLL (or losing one POLL to the 3-deep RX FIFO) froze on a *later* POLL, inflating their age by whole poll periods and jumping to the front of the order. Re-latching at every POLL and anchoring each report to that cycle's POLL send time removes the aliasing: a lost POLL just means no fresh observation that cycle. Both firmwares must be flashed together for this (an old slave's frozen tick would be re-anchored each cycle and drift against new slaves).
 
 > **Enumeration quiesce before calibration**: when calibration is triggered, the BLE/UART task first sets the `enum_manager` hold-off flag so the main-loop task stops emitting POLL/OFFER/ASSIGN, then delays to drain in-flight enum frames, then broadcasts CALIBRATE — avoiding a high-priority ASSIGN frame bumping the single calibration frame (see §16).
 

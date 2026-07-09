@@ -26,6 +26,7 @@ static enum_state_t s_state;
 static enum_phase_t s_phase;
 static uint32_t     s_nextCycleMs;
 static uint32_t     s_collectUntilMs;
+static uint32_t     s_pollSentMs;   /* when this cycle's POLL was broadcast */
 static uint8_t      s_offerId;
 static enum_obs_t   s_obs[ENUM_MAX_OBS];
 static int          s_nObs;
@@ -68,7 +69,15 @@ void enum_manager_on_ack(uint8_t id, uint32_t uid, uint32_t wait_tick)
         s_obs[s_nObs].id  = id;
         s_obs[s_nObs].uid = uid;
         s_obs[s_nObs].arrival_ms = hal_system_get_tick_ms();
-        s_obs[s_nObs].wait_tick  = wait_tick;
+        /* The slave latched its boot age at this cycle's POLL broadcast (the
+         * ACK carries that latch), so its boot instant on the master clock is
+         * POLL send time - age, mod 2^24. Anchoring every report to the POLL
+         * we sent keeps estimates comparable across cycles and across boards
+         * regardless of ACK backoff/arrival jitter. wait_tick 0 = the slave
+         * has no time info (legacy ACK or no POLL heard yet). */
+        s_obs[s_nObs].boot_est = (wait_tick != 0U)
+            ? ((s_pollSentMs - wait_tick) & 0xFFFFFFu)
+            : ENUM_BOOT_EST_NONE;
         s_nObs++;
     }
 }
@@ -94,22 +103,38 @@ void enum_manager_status(char *buf, int buflen)
     int off = snprintf(buf, (size_t)buflen, "ENUM assigned=%u offer=%u holders:",
                        (unsigned)enum_logic_assigned_count(&s_state),
                        (unsigned)s_offerId);
+    /* Per id: uid and estimated boot instant (master clock, ms mod 2^24).
+     * Adjacent boot@ deltas are the measured power-on stagger per cascade
+     * stage — a delta near 0 means that stage's hardware delay is not
+     * working and the pair is not distinguishable by time. */
     for (int id = 1; id <= ENUM_MAX_NODES && off < buflen; id++) {
         uint32_t u = s_state.holder_uid[id];
         if (u != 0) {
-            off += snprintf(buf + off, (size_t)(buflen - off),
-                            " %d=%08lx/%lums", id, (unsigned long)u,
-                            (unsigned long)s_state.holder_wait_tick[id]);
+            uint32_t be = s_state.holder_boot_est[id];
+            if (be != ENUM_BOOT_EST_NONE) {
+                off += snprintf(buf + off, (size_t)(buflen - off),
+                                " %d=%08lx/boot@%lums", id, (unsigned long)u,
+                                (unsigned long)be);
+            } else {
+                off += snprintf(buf + off, (size_t)(buflen - off),
+                                " %d=%08lx/boot@?", id, (unsigned long)u);
+            }
         }
     }
     if (off < buflen) {
         off += snprintf(buf + off, (size_t)(buflen - off), " obs:");
     }
     for (int i = 0; i < s_nObs && off < buflen; i++) {
-        off += snprintf(buf + off, (size_t)(buflen - off),
-                        " %u:%08lx/%lums", (unsigned)s_obs[i].id,
-                        (unsigned long)s_obs[i].uid,
-                        (unsigned long)s_obs[i].wait_tick);
+        if (s_obs[i].boot_est != ENUM_BOOT_EST_NONE) {
+            off += snprintf(buf + off, (size_t)(buflen - off),
+                            " %u:%08lx/boot@%lums", (unsigned)s_obs[i].id,
+                            (unsigned long)s_obs[i].uid,
+                            (unsigned long)s_obs[i].boot_est);
+        } else {
+            off += snprintf(buf + off, (size_t)(buflen - off),
+                            " %u:%08lx/boot@?", (unsigned)s_obs[i].id,
+                            (unsigned long)s_obs[i].uid);
+        }
     }
 }
 
@@ -119,8 +144,9 @@ void enum_manager_tick(uint32_t now_ms)
         if ((int32_t)(now_ms - s_nextCycleMs) >= 0) {
             /* Start a cycle: roll-call, and offer the lowest free id (if any). */
             s_nObs = 0;
+            s_pollSentMs = hal_system_get_tick_ms();
             send_poll();
-            
+
             if (s_offerId != 0) {
                 send_offer(s_offerId);
             }

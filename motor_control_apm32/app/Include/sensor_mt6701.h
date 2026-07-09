@@ -10,6 +10,8 @@ uint8_t Mt6701SetAngleMap(float rawAtMinDeg, float rawAtMaxDeg,
                           float mappedMinDeg, float mappedMaxDeg);
 void Mt6701ClearAngleMap(void);
 uint8_t Mt6701AngleMapIsValid(void);
+float Mt6701CalibMinDeg(void);
+float Mt6701CalibMaxDeg(void);
 float Mt6701GetRawAtMinDeg(void);
 float Mt6701GetRawAtMaxDeg(void);
 float Mt6701GetRawSpanDeg(void);
