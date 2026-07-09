@@ -83,6 +83,14 @@
  * so a slow-but-moving command (e.g. breaking static friction off a calibration
  * end stop) does not false-trip; only a shaft truly frozen against a jam does. */
 #define STALL_PROGRESS_DEG 0.5f
+/* Fast angle-freeze stall: independent of current, covers all sub_modes.
+ * Runs in parallel with the 3 s net-progress stall (STALL_DETECT_CYCLES).
+ * Triggers in 500 ms when the shaft makes < 0.1° net progress — fast enough
+ * for degraded-dampener slippage and the POSITION_TOLERANCE dead zone,
+ * slow enough to avoid false-trips on MT6701 jitter (~0.04°). Threshold is
+ * conservatively 2.5× the jitter floor. */
+#define FAST_STALL_CYCLES       50U        /* 50 × 10 ms = 500 ms */
+#define FAST_STALL_PROGRESS_DEG 0.1f       /* minimum net headway within the window */
 #define ARRIVE_SPEED_THRESH 0.1f
 #define SENSOR_ERROR_THRESHOLD 3U
 #define LED_BLINK_DURATION 5U
