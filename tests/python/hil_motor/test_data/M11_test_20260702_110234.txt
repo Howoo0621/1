@@ -1,0 +1,57 @@
+======================================================================
+L2-M11 Calibration Flow Test - CAN 0xA5 Trigger
+======================================================================
+
+Requirements:
+  - Send 0xA5 command via USB-CAN adapter
+  - Motor sweeps forward/backward to find limits
+  - 0xA7 limit events for both directions (CAN)
+  - 0xA6 ok=1 on completion (CAN)
+  - Map saved to Flash with CRC check
+
+✅ APM32 UART connected (COM3)
+
+1. Checking initial status...
+   Initial calib_ok: 1
+   Initial angle: 0.03 deg
+
+2. Clearing fault...
+
+======================================================================
+CAN 0xA5 CALIBRATION COMMAND FORMAT
+======================================================================
+
+Send this command via your USB-CAN adapter:
+
+  CAN ID: 0x000 (MASTER_CAN_ID)
+  DLC:    8
+  DATA:   02 00 00 00 A5 00 00 00
+
+  Field breakdown:
+    Byte[0] = 0x02  (CAN_CMD_CONFIG)
+    Byte[1] = 0x00  (target_id: 0 = broadcast)
+    Byte[2] = 0x00  (config_pwm high byte)
+    Byte[3] = 0x00  (config_pwm low byte)
+    Byte[4] = 0xA5  (CAN_CONFIG_CMD_CALIBRATE)
+    Byte[5] = 0x00  (reserved)
+    Byte[6] = 0x00  (config_timeout_s)
+    Byte[7] = 0x00  (config_report_s)
+
+  Example USB-CAN adapter format:
+    tx can id=0x000, DLC=8, DATA=02 00 00 00 A5 00 00 00
+
+======================================================================
+
+3. Send 0xA5 command via USB-CAN adapter
+   >>> Motor will sweep forward -> reverse -> stop <<<
+   >>> Observe CAN frames on USB-CAN adapter <<<
+
+   Press ENTER after you have sent the 0xA5 command...
+   Waiting for calibration to complete...
+   (Observe motor: forward sweep -> reverse sweep -> stop)
+   -> FWD_SETTLE
+   -> FWD_SEARCH
+
+❌ Calibration timeout or failed
+
+❌ L2-M11 TEST FAILED

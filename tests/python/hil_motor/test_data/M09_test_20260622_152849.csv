@@ -1,0 +1,14 @@
+Timestamp_ms,Line
+420,RUN state=1 status=1 sub=1 angle=7.59 target=71.50 pwm=8902 raw=173.63 map=1 min=166.05 max=239.83 span=73.78 fault=0 enc_err=0
+1036,RUN state=1 status=1 sub=1 angle=37.99 target=71.50 pwm=10000 raw=203.51 map=1 min=166.05 max=239.83 span=73.78 fault=0 enc_err=0
+1655,RUN state=1 status=1 sub=1 angle=56.64 target=71.50 pwm=7570 raw=221.81 map=1 min=166.05 max=239.83 span=73.78 fault=0 enc_err=0
+2272,RUN state=1 status=1 sub=1 angle=60.73 target=71.50 pwm=5777 raw=225.79 map=1 min=166.05 max=239.83 span=73.78 fault=0 enc_err=0
+
+Summary,Value
+ProtectionTriggered,True
+FaultType,STALL
+FaultCode,1
+TriggerTime_ms,2702
+Current_mA,962
+HardwareLimitStatus,"PASS (Software protection triggered first, hardware limit not required)"
+RecoveryResult,MANUAL_ENTRY_REQUIRED

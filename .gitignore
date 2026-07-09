@@ -23,6 +23,9 @@ compile_commands.json
 # build/ is covered above; these are generated alongside it.
 sdkconfig.old
 dependencies.lock.bak
+# Downloaded by the component manager from idf_component.yml;
+# versions are pinned by the tracked dependencies.lock.
+ble_esp32/managed_components/
 
 # ---- Combined firmware image (bootloader + app), produced by
 #      flash_bootloader_and_app.command for archival / combined OTA. ----
@@ -33,6 +36,9 @@ combined_firmware.bin
 # files and RTE/ config are tracked.
 Objects/
 Listings/
+# Per-user uVision GUI layout (e.g. *.uvguix.<username>)
+*.uvguix
+*.uvguix.*
 
 # ---- Host unit-test binaries ----
 tests/host/ble/test_buttons
@@ -47,6 +53,9 @@ tests/host/motor/test_sensor_error
 *.swp
 *~
 *.log
+# Temp/lock files left behind by CAD & Office tools (e.g. ~WRL*.tmp)
+*.tmp
+~$*
 
 # ---- Xcode (tests/ios) ----
 xcuserdata/

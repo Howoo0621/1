@@ -1,0 +1,26 @@
+Timestamp_ms,Line
+564,RUN state=1 status=1 sub=1 angle=7.26 target=71.50 pwm=10000 raw=37.05 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+1183,RUN state=1 status=1 sub=1 angle=32.74 target=71.50 pwm=10000 raw=65.21 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+1800,RUN state=1 status=1 sub=1 angle=36.59 target=71.50 pwm=10000 raw=69.41 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+2419,RUN state=1 status=1 sub=1 angle=36.59 target=71.50 pwm=10000 raw=69.41 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+3036,RUN state=1 status=1 sub=1 angle=36.61 target=71.50 pwm=10000 raw=69.43 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+3654,RUN state=1 status=1 sub=1 angle=36.63 target=71.50 pwm=10000 raw=69.46 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+4294,RUN state=2 status=3 sub=1 angle=36.65 target=36.63 pwm=0 raw=69.48 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+4896,RUN state=2 status=3 sub=1 angle=36.73 target=36.63 pwm=0 raw=69.57 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+5513,RUN state=2 status=3 sub=1 angle=36.75 target=36.63 pwm=0 raw=69.59 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+6132,RUN state=2 status=3 sub=1 angle=36.81 target=36.63 pwm=0 raw=69.65 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+6748,RUN state=2 status=3 sub=1 angle=36.88 target=36.63 pwm=0 raw=69.74 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+7366,RUN state=2 status=3 sub=1 angle=37.26 target=36.63 pwm=0 raw=70.18 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+7983,RUN state=2 status=3 sub=1 angle=37.72 target=36.63 pwm=0 raw=70.66 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+8602,RUN state=2 status=3 sub=1 angle=37.74 target=36.63 pwm=0 raw=70.69 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+9217,RUN state=2 status=3 sub=1 angle=37.74 target=36.63 pwm=0 raw=70.69 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+9837,RUN state=2 status=3 sub=1 angle=37.74 target=36.63 pwm=0 raw=70.69 map=1 min=28.89 max=111.95 span=83.06 fault=0 enc_err=0
+
+Summary,Value
+ProtectionTriggered,False
+FaultType,N/A
+FaultCode,N/A
+TriggerTime_ms,N/A
+Current_mA,N/A
+HardwareLimitStatus,N/A
+RecoveryResult,MANUAL_ENTRY_REQUIRED

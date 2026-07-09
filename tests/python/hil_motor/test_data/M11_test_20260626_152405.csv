@@ -1,0 +1,139 @@
+Timestamp_s,UART_Line
+0.05,CALIB state=FWD_SEARCH cycle=10 stable=0/80 raw=9738 rawDeg=213.97 lastRaw=9730 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+0.20,MT6701 raw=9823 angle_x100=21583 err=0
+0.26,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=3000 raw=215.84 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+0.36,CALIB state=FWD_SEARCH cycle=30 stable=0/80 raw=9919 rawDeg=217.95 lastRaw=9910 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+0.66,CALIB state=FWD_SEARCH cycle=50 stable=0/80 raw=10098 rawDeg=221.88 lastRaw=10089 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+0.96,MT6701 raw=10277 angle_x100=22581 err=0
+1.01,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=3000 raw=225.81 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+1.07,CALIB state=FWD_SEARCH cycle=70 stable=0/80 raw=10286 rawDeg=226.01 lastRaw=10268 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+1.27,CALIB state=FWD_SEARCH cycle=90 stable=0/80 raw=10484 rawDeg=230.36 lastRaw=10475 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+1.57,CALIB state=FWD_SEARCH cycle=110 stable=0/80 raw=10679 rawDeg=234.65 lastRaw=10670 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+1.73,MT6701 raw=10780 angle_x100=23686 err=0
+1.78,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=3000 raw=236.87 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+1.88,CALIB state=FWD_SEARCH cycle=130 stable=0/80 raw=10863 rawDeg=238.69 lastRaw=10858 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+2.18,CALIB state=FWD_SEARCH cycle=150 stable=0/80 raw=10968 rawDeg=241.00 lastRaw=10964 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+2.44,MT6701 raw=11042 angle_x100=24262 err=0
+2.49,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=3000 raw=242.62 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+2.54,CALIB state=FWD_SEARCH cycle=170 stable=1/80 raw=11045 rawDeg=242.69 lastRaw=11039 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+2.74,CALIB state=FWD_SEARCH cycle=190 stable=18/80 raw=11077 rawDeg=243.39 lastRaw=11076 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+3.05,CALIB state=FWD_SEARCH cycle=210 stable=38/80 raw=11082 rawDeg=243.50 lastRaw=11082 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+3.20,MT6701 raw=11082 angle_x100=24350 err=0
+3.25,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=3000 raw=243.50 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+3.35,CALIB state=FWD_SEARCH cycle=230 stable=58/80 raw=11083 rawDeg=243.52 lastRaw=11083 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+3.66,CALIB state=FWD_SEARCH cycle=250 stable=78/80 raw=11083 rawDeg=243.52 lastRaw=11083 fwdRaw=9510 fwdDeg=208.96 revRaw=9510 revDeg=208.96 pwm=3000
+3.96,MT6701 raw=11055 angle_x100=24290 err=0
+4.01,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=242.91 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+4.06,CALIB state=REV_SETTLE cycle=19 stable=0/80 raw=11051 rawDeg=242.82 lastRaw=11084 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+4.27,CALIB state=REV_SEARCH cycle=9 stable=3/80 raw=11006 rawDeg=241.83 lastRaw=11009 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+4.57,CALIB state=REV_SEARCH cycle=29 stable=0/80 raw=10879 rawDeg=239.04 lastRaw=10885 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+4.72,MT6701 raw=10790 angle_x100=23708 err=0
+4.77,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=237.08 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+4.88,CALIB state=REV_SEARCH cycle=49 stable=0/80 raw=10670 rawDeg=234.45 lastRaw=10681 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+5.18,CALIB state=REV_SEARCH cycle=69 stable=0/80 raw=10456 rawDeg=229.75 lastRaw=10466 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+5.43,MT6701 raw=10289 angle_x100=22607 err=0
+5.48,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=226.08 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+5.54,CALIB state=REV_SEARCH cycle=89 stable=0/80 raw=10280 rawDeg=225.88 lastRaw=10295 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+5.74,CALIB state=REV_SEARCH cycle=109 stable=0/80 raw=10094 rawDeg=221.79 lastRaw=10106 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+6.04,CALIB state=REV_SEARCH cycle=129 stable=0/80 raw=9888 rawDeg=217.27 lastRaw=9898 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+6.20,MT6701 raw=9781 angle_x100=21491 err=0
+6.25,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=214.91 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+6.35,CALIB state=REV_SEARCH cycle=149 stable=0/80 raw=9674 rawDeg=212.56 lastRaw=9683 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+6.65,CALIB state=REV_SEARCH cycle=169 stable=0/80 raw=9483 rawDeg=208.37 lastRaw=9492 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+6.96,MT6701 raw=9299 angle_x100=20432 err=0
+7.01,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=204.32 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+7.06,CALIB state=REV_SEARCH cycle=189 stable=0/80 raw=9287 rawDeg=204.06 lastRaw=9308 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+7.26,CALIB state=REV_SEARCH cycle=209 stable=0/80 raw=9071 rawDeg=199.31 lastRaw=9080 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+7.57,CALIB state=REV_SEARCH cycle=229 stable=0/80 raw=8898 rawDeg=195.51 lastRaw=8907 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+7.72,MT6701 raw=8800 angle_x100=19335 err=0
+7.77,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=193.36 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+7.87,CALIB state=REV_SEARCH cycle=249 stable=0/80 raw=8710 rawDeg=191.38 lastRaw=8718 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+8.18,CALIB state=REV_SEARCH cycle=269 stable=0/80 raw=8512 rawDeg=187.03 lastRaw=8522 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+8.43,MT6701 raw=8320 angle_x100=18281 err=0
+8.48,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=182.81 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+8.53,CALIB state=REV_SEARCH cycle=289 stable=0/80 raw=8308 rawDeg=182.55 lastRaw=8328 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+8.74,CALIB state=REV_SEARCH cycle=309 stable=0/80 raw=8089 rawDeg=177.74 lastRaw=8098 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+9.04,CALIB state=REV_SEARCH cycle=329 stable=0/80 raw=7887 rawDeg=173.30 lastRaw=7895 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+9.19,MT6701 raw=7786 angle_x100=17107 err=0
+9.24,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=171.08 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+9.34,CALIB state=REV_SEARCH cycle=349 stable=0/80 raw=7689 rawDeg=168.95 lastRaw=7695 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+9.65,CALIB state=REV_SEARCH cycle=369 stable=0/80 raw=7565 rawDeg=166.22 lastRaw=7570 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+9.95,MT6701 raw=7485 angle_x100=16446 err=0
+10.00,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=164.47 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+10.06,CALIB state=REV_SEARCH cycle=389 stable=0/80 raw=7479 rawDeg=164.33 lastRaw=7490 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+10.26,CALIB state=REV_SEARCH cycle=409 stable=11/80 raw=7427 rawDeg=163.19 lastRaw=7428 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+10.56,CALIB state=REV_SEARCH cycle=429 stable=31/80 raw=7420 rawDeg=163.04 lastRaw=7420 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+10.71,MT6701 raw=7420 angle_x100=16303 err=0
+10.77,RUN state=1 status=0 sub=0 angle=75.00 target=0.00 pwm=-3000 raw=163.04 map=0 min=0.00 max=0.00 span=1.00 fault=0 enc_err=0
+10.87,CALIB state=REV_SEARCH cycle=449 stable=51/80 raw=7420 rawDeg=163.04 lastRaw=7420 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+11.17,CALIB state=REV_SEARCH cycle=469 stable=71/80 raw=7420 rawDeg=163.04 lastRaw=7420 fwdRaw=11084 fwdDeg=243.54 revRaw=9510 revDeg=208.96 pwm=-3000
+11.27,CALIB done fwdDeg=243.54 revDeg=163.04 span=80.51
+11.43,MT6701 raw=7420 angle_x100=16303 err=0
+11.48,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+12.03,MT6701 raw=7420 angle_x100=16303 err=0
+12.08,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+12.69,MT6701 raw=7420 angle_x100=16303 err=0
+12.74,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+13.29,MT6701 raw=7420 angle_x100=16303 err=0
+13.34,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+13.90,MT6701 raw=7420 angle_x100=16303 err=0
+13.95,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+14.50,MT6701 raw=7420 angle_x100=16303 err=0
+14.56,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+15.11,MT6701 raw=7420 angle_x100=16303 err=0
+15.16,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+15.77,MT6701 raw=7420 angle_x100=16303 err=0
+15.82,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+16.37,MT6701 raw=7420 angle_x100=16303 err=0
+16.43,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+16.98,MT6701 raw=7420 angle_x100=16303 err=0
+17.03,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+17.59,MT6701 raw=7420 angle_x100=16303 err=0
+17.64,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+18.24,MT6701 raw=7420 angle_x100=16303 err=0
+18.29,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+18.85,MT6701 raw=7420 angle_x100=16303 err=0
+18.90,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+19.45,MT6701 raw=7420 angle_x100=16303 err=0
+19.50,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+20.06,MT6701 raw=7420 angle_x100=16303 err=0
+20.11,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+20.67,MT6701 raw=7420 angle_x100=16303 err=0
+20.72,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+21.32,MT6701 raw=7420 angle_x100=16303 err=0
+21.37,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+21.93,MT6701 raw=7420 angle_x100=16303 err=0
+21.98,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+22.53,MT6701 raw=7420 angle_x100=16303 err=0
+22.59,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+23.14,MT6701 raw=7420 angle_x100=16303 err=0
+23.19,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+23.75,MT6701 raw=7420 angle_x100=16303 err=0
+23.80,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+24.40,MT6701 raw=7420 angle_x100=16303 err=0
+24.45,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+25.01,MT6701 raw=7420 angle_x100=16303 err=0
+25.06,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+25.62,MT6701 raw=7420 angle_x100=16303 err=0
+25.67,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+26.22,MT6701 raw=7420 angle_x100=16303 err=0
+26.27,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+26.88,MT6701 raw=7420 angle_x100=16303 err=0
+26.93,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+27.49,MT6701 raw=7420 angle_x100=16303 err=0
+27.54,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+28.09,MT6701 raw=7420 angle_x100=16303 err=0
+28.14,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+28.70,MT6701 raw=7420 angle_x100=16303 err=0
+28.75,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+29.30,MT6701 raw=7420 angle_x100=16303 err=0
+29.35,RUN state=3 status=0 sub=0 angle=0.00 target=0.00 pwm=0 raw=163.04 map=1 min=163.04 max=243.54 span=80.51 fault=0 enc_err=0
+29.96,MT6701 raw=7420 angle_x100=16303 err=0
+
+Summary,Value
+Started,False
+Completed,True
+CalibOK,True
+0xA7_FORWARD,False
+0xA7_REVERSE,False
+0xA6_RESULT,False

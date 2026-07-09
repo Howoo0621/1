@@ -1,0 +1,29 @@
+======================================================================
+L2-M09 Stall Detection Test Report
+Test time: 2026-06-25 17:46:00
+======================================================================
+CAN monitoring: ENABLED
+Initial angle: 60.32°
+Initial fault: 0
+Start position: 1.37°
+
+======================================================================
+Test Result
+======================================================================
+Protection triggered: OVERCURRENT
+Trigger time: 2514 ms
+Trigger current: 1179 mA
+Fault code: 4
+CAN fault frame: WARNING (No fault frame detected)
+Hardware limit status: PASS (Software protection triggered first, hardware limit not required)
+Final angle: 52.39°
+Final fault: 4
+Final PWM: 0
+
+======================================================================
+Recovery Verification (MANUAL)
+======================================================================
+Final fault: 4
+RECOVERY RESULT: [MANUAL ENTRY REQUIRED]
+
+RESULT: L2-M09 TEST COMPLETED (Protection triggered)

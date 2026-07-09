@@ -13,8 +13,11 @@ tests/
 │   ├── hil_motor/       #   APM32 slave HIL — UART debug shell (-DBUILD_TEST_FIRMWARE=ON)
 │   ├── hil_master/      #   ESP32-C3 gateway HIL — UART0 console + BLE (bleak)
 │   └── hil_system/      #   dual-board L3+L4: host→BLE/UART→gateway→CAN→nodes (run explicitly)
-├── python/              # standalone python tools (not pytest)
-│   └── ble_test.py      #   interactive BLE client (bleak), scans for "VeryFun"
+├── python/              # python tools & pytest HIL suites
+│   ├── pytest.ini       #   shared config for the suites below
+│   ├── ble_test.py      #   interactive BLE client (bleak), scans for "VeryFun"
+│   ├── hil_motor/       #   APM32 slave HIL — EMBD-20 board tests (L2, M08–M13) + captured test_data/
+│   └── hil_master/      #   ESP32-C3 gateway HIL — UART0 console
 ├── web/                 # browser test apps
 │   ├── web_ble_test.html  # direct Web Bluetooth dashboard (Chrome/Edge; Bluefy on iOS)
 │   ├── index.html         # websocket dashboard, pairs with web_gateway.py
@@ -58,6 +61,17 @@ pytest                                         # the two single-board suites
 # it shares the gateway UART0 with hil_master:
 pytest -s hil_system -m l3                      # integration over CAN
 pytest -s hil_system -m l4                      # acceptance (BLE + UART)
+```
+
+The EMBD-20 board-level suites (L2 HIL, M08–M13) live in `tests/python` and
+supersede `integration/hil_motor` and `integration/hil_master`; the old copies
+stay until `hil_system` (which imports from `integration/hil_master`) migrates.
+Run them the same way from `tests/python`:
+
+```bash
+cd tests/python
+pytest hil_motor                               # APM32 slave, M08–M13 board tests
+pytest hil_master                              # ESP32 master console checks
 ```
 
 The suites skip cleanly when no board is connected. Suite-specific setup is in

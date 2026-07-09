@@ -1,0 +1,15 @@
+======================================================================
+L2-M12 Current Sense Qualitative Test Report
+Test time: 2026-06-29 15:20:43
+======================================================================
+
+DP100 CSV: 0629152036872.CSV
+
+
+Trend: Insufficient data
+
+Stop current:    30 mA
+No-load current: N/A
+Brake current:   59 mA
+
+RESULT: L2-M12 TEST PASSED

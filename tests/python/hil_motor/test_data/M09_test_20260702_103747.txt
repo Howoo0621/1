@@ -1,0 +1,31 @@
+======================================================================
+L2-M09 Stall Detection Test Report
+Test time: 2026-07-02 10:37:49
+======================================================================
+Initial angle: 44.71°
+Initial fault: 0
+Start position: 1.77°
+
+======================================================================
+Test Result
+======================================================================
+Result: NO PROTECTION TRIGGERED
+Final angle: 30.16°
+Final fault: 1
+Final PWM: 0
+
+======================================================================
+Recovery Verification (MANUAL)
+======================================================================
+Motor is stopped due to protection (fault != 0).
+According to spec: 'Power cycle required to recover'.
+Please manually verify recovery methods and record result:
+  1. FAULT_CLR via serial
+  2. Power cycle (unplug 24V, wait, replug)
+Final fault: 1
+Final state: 2
+Final PWM: 0
+
+RECOVERY RESULT: [MANUAL ENTRY REQUIRED]
+
+RESULT: L2-M09 TEST FAILED
