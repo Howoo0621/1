@@ -2,25 +2,25 @@ Dependencies for Project 'DC_Motor_APM32', Target 'DC_Motor_Bootloader': (DO NOT
 CompilerVersion: 6240000::V6.24::ARMCLANG
 F (..\Source\adc_service.c)(0x6A2A4B59)()
 F (..\Source\apm32f10x_int.c)(0x6A2A4B59)()
-F (..\Source\board_driver.c)(0x6A2A4B59)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/board_driver_1.o -MMD)
+F (..\Source\board_driver.c)(0x6A4DE1EF)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/board_driver_1.o -MMD)
 I (..\Include\board_driver.h)(0x6A2A4B58)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h)(0x6A2A4B59)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h)(0x6A2A4B59)
 I (..\Libraries\CMSIS\Include\core_cm3.h)(0x6A2A4B58)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h)(0x6A2A4B59)
-I (..\Include\board_config.h)(0x6A4BBBA6)
-I (..\Include\app_config.h)(0x6A4BBBA6)
+I (..\Include\board_config.h)(0x6A4DBCD9)
+I (..\Include\app_config.h)(0x6A4DBCD9)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_gpio.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_rcm.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_tmr.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_can.h)(0x6A2A4B58)
-I (..\..\common\ota_protocol.h)(0x6A4BBBA6)
-F (..\Source\can_service.c)(0x6A4DC523)()
+I (..\..\common\ota_protocol.h)(0x6A4DBCD9)
+F (..\Source\can_service.c)(0x6A5084BA)()
 F (..\Source\calib_storage.c)(0x6A2A4B59)()
 F (..\Source\control_protection.c)(0x6A4DAE88)()
-F (..\Source\motor_controller.c)(0x6A4DAE88)()
-F (..\Source\main.c)(0x6A4DBCD9)()
-F (..\Source\sensor_mt6701.c)(0x6A4DAE88)()
+F (..\Source\motor_controller.c)(0x6A5084BA)()
+F (..\Source\main.c)(0x6A50BFCD)()
+F (..\Source\sensor_mt6701.c)(0x6A5084BA)()
 F (..\Source\system_apm32f10x.c)(0x6A2A4B59)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/system_apm32f10x_1.o -MMD)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h)(0x6A2A4B59)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h)(0x6A2A4B59)
@@ -33,10 +33,10 @@ F (..\Libraries\Device\Geehy\APM32F10x\Source\arm\startup_apm32f103xb.s)(0x6A2A4
 F (..\Source\crc32.c)(0x6A2A4B59)()
 F (..\Source\node_id.c)(0x6A2A4B59)()
 F (..\Source\sensor_error.c)(0x6A2A4B59)()
-F (..\Source\test_shell.c)(0x6A4DBCD9)()
-F (..\Source\bootloader_update.c)(0x6A4DBCD9)()
-F (..\..\common\ota_protocol.c)(0x6A4DBCD9)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/ota_protocol_1.o -MMD)
-I (..\..\common\ota_protocol.h)(0x6A4BBBA6)
+F (..\Source\test_shell.c)(0x6A505911)()
+F (..\Source\bootloader_update.c)(0x6A5084BA)()
+F (..\..\common\ota_protocol.c)(0x6A5084BA)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/ota_protocol_1.o -MMD)
+I (..\..\common\ota_protocol.h)(0x6A4DBCD9)
 F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_adc.c)(0x6A2A4B58)()
 F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_bakpr.c)(0x6A2A4B58)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/apm32f10x_bakpr_1.o -MMD)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_bakpr.h)(0x6A2A4B58)
@@ -113,7 +113,7 @@ F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_usb.c)(0x6A2A4B58)()
 F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_usb_device.c)(0x6A2A4B58)()
 F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_usb_host.c)(0x6A2A4B58)()
 F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_wwdt.c)(0x6A2A4B58)()
-F (..\..\bootloader\bl_main.c)(0x6A4DBCD9)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/bl_main.o -MMD)
+F (..\..\bootloader\bl_main.c)(0x6A5084BA)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/bl_main.o -MMD)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h)(0x6A2A4B59)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h)(0x6A2A4B59)
 I (..\Libraries\CMSIS\Include\core_cm3.h)(0x6A2A4B58)
@@ -126,23 +126,23 @@ I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_fmc.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_pmu.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_bakpr.h)(0x6A2A4B58)
 I (..\Include\board_driver.h)(0x6A2A4B58)
-I (..\Include\board_config.h)(0x6A4DBCD9)
-I (..\Include\app_config.h)(0x6A4DBCD9)
+I (..\Include\board_config.h)(0x6A5084BA)
+I (..\Include\app_config.h)(0x6A5084BA)
 I (..\..\common\ota_layout.h)(0x6A2A4B59)
-I (..\..\common\ota_protocol.h)(0x6A4DBCD9)
-F (..\Source\board_driver.c)(0x6A2A4B59)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/board_driver_1.o -MMD)
+I (..\..\common\ota_protocol.h)(0x6A5084BA)
+F (..\Source\board_driver.c)(0x6A4DE1EF)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/board_driver_1.o -MMD)
 I (..\Include\board_driver.h)(0x6A2A4B58)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h)(0x6A2A4B59)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h)(0x6A2A4B59)
 I (..\Libraries\CMSIS\Include\core_cm3.h)(0x6A2A4B58)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h)(0x6A2A4B59)
-I (..\Include\board_config.h)(0x6A4DBCD9)
-I (..\Include\app_config.h)(0x6A4DBCD9)
+I (..\Include\board_config.h)(0x6A5084BA)
+I (..\Include\app_config.h)(0x6A5084BA)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_gpio.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_rcm.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_tmr.h)(0x6A2A4B58)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_can.h)(0x6A2A4B58)
-I (..\..\common\ota_protocol.h)(0x6A4DBCD9)
+I (..\..\common\ota_protocol.h)(0x6A5084BA)
 F (..\Source\system_apm32f10x.c)(0x6A2A4B59)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/system_apm32f10x_1.o -MMD)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h)(0x6A2A4B59)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f103xb.h)(0x6A2A4B59)
@@ -150,8 +150,8 @@ I (..\Libraries\CMSIS\Include\core_cm3.h)(0x6A2A4B58)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\system_apm32f10x.h)(0x6A2A4B59)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_rcm.h)(0x6A2A4B58)
 F (..\Libraries\Device\Geehy\APM32F10x\Source\arm\startup_apm32f103xb.s)(0x6A2A4B59)(--target=arm-arm-none-eabi -mcpu=cortex-m3 -masm=auto  -Wa,armasm,--diag_suppress=A1950W -c-gdwarf-4 -Wa,armasm,--pd,"__EVAL SETA 1"-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-Wa,armasm,--pd,"__UVISION_VERSION SETA 543" -Wa,armasm,--pd,"APM32F10X_MD SETA 1" -Wa,armasm,--pd,"_RTE_ SETA 1"-o ./objects_bootloader/startup_apm32f103xb_1.o)
-F (..\..\common\ota_protocol.c)(0x6A4DBCD9)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/ota_protocol_1.o -MMD)
-I (..\..\common\ota_protocol.h)(0x6A4DBCD9)
+F (..\..\common\ota_protocol.c)(0x6A5084BA)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/ota_protocol_1.o -MMD)
+I (..\..\common\ota_protocol.h)(0x6A5084BA)
 F (..\Libraries\APM32F10x_StdPeriphDriver\src\apm32f10x_bakpr.c)(0x6A2A4B58)(-xc -std=c99 --target=arm-arm-none-eabi -mcpu=cortex-m3 -c-fno-rtti -funsigned-char -fshort-enums -fshort-wchar-D__EVAL -gdwarf-4 -O1 -ffunction-sections -Wno-packed -Wno-missing-variable-declarations -Wno-missing-prototypes -Wno-missing-noreturn -Wno-sign-conversion -Wno-nonportable-include-path -Wno-reserved-id-macro -Wno-unused-macros -Wno-documentation-unknown-command -Wno-documentation -Wno-license-management -Wno-parentheses-equality -Wno-reserved-identifier -I ../Include -I ../../common -I ../Libraries/APM32F10x_StdPeriphDriver/inc -I ../Libraries/CMSIS/Include -I ../Libraries/Device/Geehy/APM32F10x/Include-I./RTE/_DC_Motor_Bootloader-ID:/programs/keil/Packs/ARM/CMSIS/6.3.0/CMSIS/Core/Include-ID:/programs/keil/Packs/Geehy/APM32F1xx_DFP/1.1.0/Device/Device/Geehy/APM32F10x/Include-D__UVISION_VERSION="543" -DAPM32F10X_MD -D_RTE_ -DAPM32F103xB -DUSE_STDPERIPH_DRIVER -DHSE_VALUE="8000000U"-o ./objects_bootloader/apm32f10x_bakpr_1.o -MMD)
 I (..\Libraries\APM32F10x_StdPeriphDriver\inc\apm32f10x_bakpr.h)(0x6A2A4B58)
 I (..\Libraries\Device\Geehy\APM32F10x\Include\apm32f10x.h)(0x6A2A4B59)
