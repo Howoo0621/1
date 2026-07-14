@@ -36,6 +36,7 @@ idf_component_register(
         esp_partition        # esp_partition.h (ble_ota.c)
         nvs_flash
         bt
+        espressif__led_strip
 )
 
 # The legacy TWAI driver is still fully functional in IDF 6.0 but emits a

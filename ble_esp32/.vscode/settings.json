@@ -1,11 +1,15 @@
 {
   "idf.currentSetup": "C:\\esp\\v6.0.1\\esp-idf",
-  "cmake.sourceDirectory": "D:/workspace/my_first_project/puttreal-firmware-apm32/ble_esp32/main",
+  "idf.espIdfPathWin": "C:\\esp\\v6.0.1\\esp-idf",
+  "idf.toolsPathWin": "C:\\Espressif",
+  "idf.pythonBinPathWin": "C:\\Espressif\\tools\\python\\v6.0.1\\venv\\Scripts\\python.exe",
+  "cmake.sourceDirectory": "${workspaceFolder}",
   "idf.openOcdConfigs": [
     "board/esp32c3-builtin.cfg"
   ],
   "idf.customExtraVars": {
-    "IDF_TARGET": "esp32c3"
+    "IDF_TARGET": "esp32c3",
+    "IDF_COMPONENT_MANAGER": "0"
   },
   "idf.portWin": "COM34",
   "idf.flashType": "UART",
@@ -13,6 +17,6 @@
   "clangd.arguments": [
     "--background-index",
     "--query-driver=**",
-    "--compile-commands-dir=c:\\my\\codeversion\\DC_motor\\20260515\\ble_esp32\\build"
+    "--compile-commands-dir=d:\\workspace\\my_first_project\\puttreal-firmware-apm32\\ble_esp32\\build"
   ]
 }
