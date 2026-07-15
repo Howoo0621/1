@@ -59,6 +59,32 @@ void gateway_broadcast_config(void);
 void gateway_update_motor_queue(void);
 
 /**
+ * @brief Execute a multi-motor target-angle command programmatically.
+ *
+ * @param ts            Monotonic timestamp (pass hal_system_get_tick_ms()).
+ * @param a1..a6        Motor heights (HEIGHT_CMD_MIN..HEIGHT_CMD_MAX), -1 = skip.
+ * @param current_limit  Max adjacent height diff; pass a large value (e.g. 999)
+ *                       for trusted pre-defined sequences like ball-return.
+ */
+void execute_gateway_commands(long long ts,
+                              float a1, float a2, float a3,
+                              float a4, float a5, float a6,
+                              float current_limit);
+
+/**
+ * @brief Check whether the motor queue is completely idle.
+ *
+ * @return true if no motor is executing and the queue contains no pending tasks.
+ */
+bool gateway_is_queue_idle(void);
+
+/**
+ * @brief Immediately stop all motors (emergency-stop broadcast over CAN) and
+ *        clear the motor queue. Used by motor_cmd when a mode is cancelled.
+ */
+void gateway_estop(void);
+
+/**
  * @brief Start a bus-wide motor calibration: broadcast the calibrate command to
  *        all slave nodes (same as the host "CALIB" command).
  *

@@ -77,5 +77,8 @@
 /** @brief External strip 2 data GPIO (RMT2/D2, board IO5, RMT TX). */
 #define STRIP2_PIN          5
 
-/** @brief Number of WS2812 pixels on each external strip. */
-#define STRIP_LED_COUNT     6
+/** @brief Number of WS2812 pixels on external strip 1 (Button 1). */
+#define STRIP1_LED_COUNT    9
+
+/** @brief Number of WS2812 pixels on external strip 2 (Button 2). */
+#define STRIP2_LED_COUNT    11

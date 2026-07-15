@@ -21,11 +21,12 @@
 void hal_strip_init(void);
 
 /**
- * @brief Return the number of LEDs per strip.
+ * @brief Return the number of LEDs on the specified strip.
  *
- * @return Number of WS2812 LEDs per strip.
+ * @param strip Strip index, range 0 to HAL_STRIP_COUNT-1.
+ * @return Number of WS2812 LEDs on the strip; returns 0 if the index is invalid.
  */
-uint16_t hal_strip_led_count(void);
+uint16_t hal_strip_led_count(uint8_t strip);
 
 /**
  * @brief Set the color of a single LED on the specified strip (writes to cache only; call refresh to take effect).

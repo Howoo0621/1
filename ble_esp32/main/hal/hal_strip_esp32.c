@@ -15,6 +15,12 @@ static const int s_strip_gpio[HAL_STRIP_COUNT] = {
     STRIP2_PIN,
 };
 
+/** @brief Number of LEDs on each strip. */
+static const uint16_t s_strip_led_count[HAL_STRIP_COUNT] = {
+    STRIP1_LED_COUNT,
+    STRIP2_LED_COUNT,
+};
+
 /**
  * @brief Initialize all external WS2812 strips (RMT backend).
  *
@@ -30,7 +36,7 @@ void hal_strip_init(void)
         /** Basic strip configuration: GPIO, LED count, WS2812 color order. */
         led_strip_config_t strip_cfg = {
             .strip_gpio_num = s_strip_gpio[i],
-            .max_leds       = STRIP_LED_COUNT,
+            .max_leds       = s_strip_led_count[i],
             .led_model      = LED_MODEL_WS2812,
             .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB,
         };
@@ -62,9 +68,12 @@ void hal_strip_init(void)
  *
  * @return Number of WS2812 LEDs per strip.
  */
-uint16_t hal_strip_led_count(void)
+uint16_t hal_strip_led_count(uint8_t strip)
 {
-    return STRIP_LED_COUNT;
+    if (strip >= HAL_STRIP_COUNT) {
+        return 0;
+    }
+    return s_strip_led_count[strip];
 }
 
 /**
@@ -72,7 +81,7 @@ uint16_t hal_strip_led_count(void)
  */
 void hal_strip_set_pixel(uint8_t strip, uint16_t led, uint8_t r, uint8_t g, uint8_t b)
 {
-    if (strip >= HAL_STRIP_COUNT || led >= STRIP_LED_COUNT || s_strip[strip] == NULL) {
+    if (strip >= HAL_STRIP_COUNT || led >= s_strip_led_count[strip] || s_strip[strip] == NULL) {
         return;
     }
     led_strip_set_pixel(s_strip[strip], led, r, g, b);
@@ -86,7 +95,7 @@ void hal_strip_fill(uint8_t strip, uint8_t r, uint8_t g, uint8_t b)
     if (strip >= HAL_STRIP_COUNT || s_strip[strip] == NULL) {
         return;
     }
-    for (uint16_t i = 0; i < STRIP_LED_COUNT; i++) {
+    for (uint16_t i = 0; i < s_strip_led_count[strip]; i++) {
         led_strip_set_pixel(s_strip[strip], i, r, g, b);
     }
 }
