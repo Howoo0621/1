@@ -335,7 +335,7 @@ enum HeightMap {
         let timestamp = ts.isEmpty ? String(Int(Date().timeIntervalSince1970 * 1000)) : ts
         var cmd = timestamp + "," + heights.map { String(Int($0)) }.joined(separator: ",")
         if !limit.isEmpty { cmd += "," + limit }
-        send(cmd)
+        if send(cmd) { trackMotorCommand() }
     }
 
     func moveSingle(motorId: Int, height: Double, ts: String, limit: String) {
@@ -350,7 +350,7 @@ enum HeightMap {
             if i < 6 { cmd += "," }
         }
         if !limit.isEmpty { cmd += "," + limit }
-        send(cmd)
+        if send(cmd) { trackMotorCommand() }
     }
 
     // MARK: - 下发监督：确保每个电机都收到指令并到位，未到位自动重发
@@ -373,6 +373,62 @@ enum HeightMap {
     private var lastHeights: [Int: Int] = [:]
     private var queueStarted = false
     private var queueFinished = false
+
+    // MARK: - 链路统计：电机运动指令的收发/丢包计数（监控面板·链路统计页）
+    /// 累计下发的电机运动指令条数（全量下发 + 单发，含监督自动重发）。
+    @Published var statsSent = 0
+    /// 收到网关 queue_created 成功响应的指令条数。
+    @Published var statsAcked = 0
+    /// 建队前被网关拒绝（限幅/时间戳过期等 error 响应）的指令条数。
+    @Published var statsRejected = 0
+    /// 超时未收到任何响应、视为丢包的指令条数。
+    @Published var statsLost = 0
+    /// 已下发、尚未收到响应的指令条数。
+    @Published private(set) var statsPendingCount = 0
+    private var statsPending: [Date] = []
+    /// 网关收到运动指令后立即回 queue_created / error；5s 仍无响应基本可
+    /// 断定这条指令在 BLE 链路上丢了。
+    private let statsResponseTimeout: TimeInterval = 5
+
+    private func trackMotorCommand() {
+        statsSent += 1
+        statsPending.append(Date())
+        statsPendingCount = statsPending.count
+        let timeout = statsResponseTimeout
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((timeout + 0.1) * 1_000_000_000))
+            self?.sweepStatsPending()
+        }
+    }
+
+    private func sweepStatsPending() {
+        // pending 按发送时间升序，过期条目一定是前缀。
+        let cutoff = Date().addingTimeInterval(-statsResponseTimeout)
+        let stale = statsPending.prefix(while: { $0 <= cutoff }).count
+        guard stale > 0 else { return }
+        statsPending.removeFirst(stale)
+        statsLost += stale
+        statsPendingCount = statsPending.count
+        log("警告", "\(stale) 条运动指令超 \(Int(statsResponseTimeout))s 无网关响应，计为丢包")
+    }
+
+    /// 网关对最早一条待响应的运动指令给出了回应（建队成功或建队前拒绝）。
+    private func resolveMotorResponse(success: Bool) {
+        guard !statsPending.isEmpty else { return }
+        statsPending.removeFirst()
+        statsPendingCount = statsPending.count
+        if success { statsAcked += 1 } else { statsRejected += 1 }
+    }
+
+    func resetStats() {
+        statsSent = 0
+        statsAcked = 0
+        statsRejected = 0
+        statsLost = 0
+        statsPending.removeAll()
+        statsPendingCount = 0
+        log("提示", "链路统计已清零")
+    }
 
     /// 下发运动指令并监督执行：先发全量 6 电机指令，队列结束后核对每个
     /// 电机上报的高度，对未到位的电机逐个重发单电机指令（等效于原 单发），
@@ -411,6 +467,18 @@ enum HeightMap {
             return false
         }
         return await startSupervisedDispatch(heights: heights, limit: limit).value
+    }
+
+    /// 单发：只向指定电机发送一条运动指令（其余电机字段为 -1 保持不动），
+    /// 不启动到位监督，便于逐个电机手动排查。
+    func dispatchSingle(motorId: Int, height: Double, limit: String) {
+        guard connected else {
+            alarm("未连接", "请先连接设备", true)
+            return
+        }
+        cancelSupervision()
+        dispatchStatus = "已单发节点 0\(motorId) 指令"
+        moveSingle(motorId: motorId, height: height, ts: "", limit: limit)
     }
 
     func cancelSupervision(_ reason: String = "") {
@@ -461,8 +529,6 @@ enum HeightMap {
             queueFinished = false
             motorsInRound = 1
             moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
-<<<<<<< HEAD
-=======
             // 自动化"快速点两次"：旧版从机固件在静摩擦启动段约 500ms 会误判
             // 堵转停机；约 400ms 后再发一次同目标指令，落在电机已动起来、
             // 检测窗口被重置的时机，等效于人工验证有效的双击。同目标幂等，
@@ -470,7 +536,6 @@ enum HeightMap {
             try? await Task.sleep(nanoseconds: 400_000_000)
             if Task.isCancelled { return false }
             moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
->>>>>>> main
         }
         return false
     }
@@ -758,6 +823,7 @@ enum HeightMap {
         // queue_complete，避免监督提前核对并用重发打断正在执行的队列。
         if st == "queue_created" {
             queueStarted = true
+            resolveMotorResponse(success: true)
             return
         }
         if st == "queue_complete" {
@@ -792,7 +858,11 @@ enum HeightMap {
         // 拒绝）结束本轮，让监督立即核对；队列执行中的（如单帧 CAN 发送失败）
         // 不结束本轮。
         if st == "error" {
-            if !queueStarted { queueFinished = true }
+            if !queueStarted {
+                queueFinished = true
+                // 建队前拒绝也是一次链路响应：指令没丢，只是被网关拒绝。
+                resolveMotorResponse(success: false)
+            }
             alarm("系统警告", (j["msg"] as? String) ?? "未知错误", true)
         }
     }
@@ -902,8 +972,13 @@ struct ContentView: View {
     @State private var cfgReport = "1"
     @State private var cfgStart = "1500"
     @State private var rawCmd = ""
-    @State private var memorySlots: [MemorySlot?] = Array(repeating: nil, count: 3)
+    @State private var memorySlots: [MemorySlot?] = Array(repeating: nil, count: 6)
+    @State private var slotLabels: [String] = Array(repeating: "", count: 6)
     @State private var currentSlot: Int?
+    // 循环测试勾选的槽位，按勾选先后排序（即循环执行顺序）；
+    // 为空时回退为"全部已存槽位按槽号 1→6"（兼容旧行为）
+    @State private var loopSelectedSlots: [Int] = []
+    @State private var monitorTab = 0   // 0 = 节点状态与标定, 1 = 链路统计
     @State private var loopCycles = 3.0   // 循环次数 1~100
     @State private var loopSleep = 1.0    // 槽间睡眠，秒 0~30
     @State private var loopRunning = false
@@ -1073,18 +1148,46 @@ struct ContentView: View {
         }
     }
 
-    // 节点状态 + 标定传感器数据 统一视图：每个节点一张卡片
+    // 监控面板：节点状态与标定 / 链路统计 两个标签页
     private var nodeStatusPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                microLabel("节点状态与标定")
+                microLabel("监控面板")
                 Spacer()
-                Button("清空标定") { ble.clearCalibPanel() }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                    .tint(Theme.signal)
+                if monitorTab == 0 {
+                    Button("清空标定") { ble.clearCalibPanel() }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .tint(Theme.signal)
+                } else {
+                    Button("清零统计") { ble.resetStats() }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .tint(Theme.signal)
+                }
             }
+
+            Picker("监控页", selection: $monitorTab) {
+                Text("节点状态").tag(0)
+                Text("链路统计").tag(1)
+            }
+            .pickerStyle(.segmented)
+
+            if monitorTab == 0 {
+                nodeStatusTab
+            } else {
+                packetStatsTab
+            }
+        }
+        .padding(16)
+        .glassCard()
+    }
+
+    // 标签页 1：节点实时状态 + 标定传感器数据，每个节点一张卡片
+    private var nodeStatusTab: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text("实时角度与状态 + 标定记录。计数 0~16383，行程差用于角度映射。")
                 .font(.caption2)
                 .foregroundColor(Theme.mut)
@@ -1141,8 +1244,45 @@ struct ContentView: View {
                 .background(Theme.card.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous))
             }
         }
-        .padding(16)
-        .glassCard()
+    }
+
+    // 标签页 2：链路统计 —— 累计运动指令 / 成功响应 / 丢包
+    private var packetStatsTab: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("电机运动指令的链路计数：下发后 5s 内未收到网关 queue_created / error 响应即计为丢包。")
+                .font(.caption2)
+                .foregroundColor(Theme.mut)
+
+            HStack(spacing: 8) {
+                statCell("累计指令", "\(ble.statsSent)", Theme.ink)
+                statCell("成功响应", "\(ble.statsAcked)", Theme.ok)
+                statCell("丢包", "\(ble.statsLost)", ble.statsLost > 0 ? Theme.signal : Theme.ink)
+            }
+            HStack(spacing: 8) {
+                statCell("被拒绝", "\(ble.statsRejected)", ble.statsRejected > 0 ? Theme.signal : Theme.ink)
+                statCell("待响应", "\(ble.statsPendingCount)", Theme.ink)
+                statCell("丢包率", lossRateText, ble.statsLost > 0 ? Theme.signal : Theme.ok)
+            }
+        }
+    }
+
+    private var lossRateText: String {
+        guard ble.statsSent > 0 else { return "--" }
+        return String(format: "%.1f%%", Double(ble.statsLost) / Double(ble.statsSent) * 100)
+    }
+
+    private func statCell(_ title: String, _ value: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption2).foregroundColor(Theme.mut)
+            Text(value)
+                .font(.system(size: 20, weight: .bold, design: .monospaced))
+                .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Theme.card.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous))
     }
 
     private func fmtLimitCell(angle: Double?, count: Int?) -> String {
@@ -1172,7 +1312,11 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     ForEach(0..<6) { i in
-                        MotorSliderRow(index: i, angle: $angles[i])
+                        MotorSliderRow(index: i, angle: $angles[i]) {
+                            ble.dispatchSingle(motorId: i + 1,
+                                               height: Double(HeightMap.fromAngle(angles[i])),
+                                               limit: limCmd)
+                        }
                     }
 
                     HStack(spacing: 10) {
@@ -1252,37 +1396,83 @@ struct ContentView: View {
             HStack {
                 microLabel("角度记忆槽")
                 Spacer()
-                ForEach(1...3, id: \.self) { slotId in
-                    Button("存槽\(slotId)") { saveCurrentHeights(to: slotId) }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .tint(Theme.ink)
-                        .controlSize(.mini)
-                }
+                Text("点选入循环（数字为顺序） · 点名称可改标签 · 点数据可加载")
+                    .font(.caption2)
+                    .foregroundColor(Theme.dim)
             }
-            
-            ForEach(0..<3) { index in
+
+            ForEach(0..<6) { index in
                 memorySlotRow(slotId: index + 1, slot: memorySlots[index])
             }
         }
         .padding(.top, 8)
     }
 
+    /// 槽位显示名：自定义标签优先，空标签回退为默认"记忆槽 N"。
+    private func slotName(_ slotId: Int) -> String {
+        let label = slotLabels[slotId - 1].trimmingCharacters(in: .whitespaces)
+        return label.isEmpty ? "记忆槽 \(slotId)" : label
+    }
+
+    private func slotLabelBinding(_ slotId: Int) -> Binding<String> {
+        Binding(
+            get: { slotLabels[slotId - 1] },
+            set: { newValue in
+                slotLabels[slotId - 1] = newValue
+                UserDefaults.standard.set(newValue, forKey: labelKey(slotId))
+            }
+        )
+    }
+
     private func memorySlotRow(slotId: Int, slot: MemorySlot?) -> some View {
         let isRunning = runningSlot == slotId
+        let selectionOrder = loopSelectedSlots.firstIndex(of: slotId).map { $0 + 1 }
         let titleColor = isRunning ? Theme.signal : (currentSlot == slotId ? Theme.ok : Theme.ink)
-        return HStack(alignment: .center) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                // 勾选参加循环测试；徽标数字 = 循环执行顺序（勾选先后）；空槽不可勾选
+                Button(action: { toggleSlotSelection(slotId) }) {
+                    ZStack {
+                        if let selectionOrder {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Theme.signal)
+                            Text("\(selectionOrder)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(.white)
+                                .minimumScaleFactor(0.6)
+                        } else {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(slot == nil ? Theme.dim.opacity(0.4) : Theme.dim,
+                                              lineWidth: 1.5)
+                        }
+                    }
+                    .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .disabled(slot == nil)
+                if isRunning {
+                    Circle().fill(Theme.signal).frame(width: 7, height: 7)
+                }
+                TextField("记忆槽 \(slotId)", text: slotLabelBinding(slotId))
+                    .textFieldStyle(.plain)
+                    .font(.subheadline.bold())
+                    .foregroundColor(titleColor)
+                    .submitLabel(.done)
+                Spacer()
+                Button("存") { saveCurrentHeights(to: slotId) }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(Theme.ink)
+                    .controlSize(.mini)
+                Button("清除") { clearMemorySlot(slotId) }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .tint(Theme.signal)
+                    .controlSize(.mini)
+                    .disabled(slot == nil)
+            }
             Button(action: { loadMemorySlot(slotId) }) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        if isRunning {
-                            Circle().fill(Theme.signal).frame(width: 7, height: 7)
-                        }
-                        Text("记忆槽 \(slotId)")
-                            .font(.subheadline)
-                            .bold()
-                            .foregroundColor(titleColor)
-                    }
                     if let slot {
                         Text(slot.heights.enumerated().map { "M\($0.offset + 1): \(HeightMap.displayText(Int($0.element)))" }.joined(separator: "  "))
                             .font(.system(size: 11, design: .monospaced))
@@ -1300,13 +1490,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-
-            Button("清除") { clearMemorySlot(slotId) }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.signal)
-                .controlSize(.mini)
-                .disabled(slot == nil)
+            .disabled(slot == nil)
         }
         .padding(10)
         .background(
@@ -1326,10 +1510,14 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             microLabel("循环测试控制")
 
-            Text("依次下发记忆槽 1→2→3（跳过空槽），每个之间停留下方睡眠时间；运行中高亮当前测试槽。")
+            Text("按勾选先后顺序依次下发记忆槽（徽标数字即执行顺序；未勾选任何槽时默认全部已存槽位按槽号 1→6），每个之间停留下方睡眠时间；运行中高亮当前测试槽。")
                 .font(.caption2)
                 .foregroundColor(Theme.dim)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text("循环槽位：\(loopSlotSummary)")
+                .font(.caption)
+                .foregroundColor(Theme.mut)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -1472,11 +1660,48 @@ struct ContentView: View {
     }
 
     private func loadMemorySlots() {
-        for slotId in 1...3 {
+        for slotId in 1...6 {
+            slotLabels[slotId - 1] = UserDefaults.standard.string(forKey: labelKey(slotId)) ?? ""
             guard let data = UserDefaults.standard.data(forKey: memoryKey(slotId)),
                   let slot = try? JSONDecoder().decode(MemorySlot.self, from: data) else { continue }
             memorySlots[slotId - 1] = slot
         }
+        // 恢复循环勾选（数组顺序即勾选/执行顺序），并丢弃指向空槽的旧勾选
+        let saved = UserDefaults.standard.array(forKey: loopSelectionKey) as? [Int] ?? []
+        loopSelectedSlots = saved.filter { (1...6).contains($0) && memorySlots[$0 - 1] != nil }
+    }
+
+    private func toggleSlotSelection(_ slotId: Int) {
+        if let index = loopSelectedSlots.firstIndex(of: slotId) {
+            loopSelectedSlots.remove(at: index) // 取消勾选后，后面的槽位顺序号自动前移
+        } else {
+            loopSelectedSlots.append(slotId)    // 新勾选排在执行顺序末尾
+        }
+        persistSlotSelection()
+    }
+
+    private func persistSlotSelection() {
+        UserDefaults.standard.set(loopSelectedSlots, forKey: loopSelectionKey)
+    }
+
+    private var loopSelectionKey: String { "motor_loop_selected_slots" }
+
+    /// 循环测试实际会跑的槽位：按勾选先后顺序执行；未勾选回退为
+    /// 全部已存槽位按槽号 1→6。
+    private func loopSlots() -> [MemorySlot] {
+        if loopSelectedSlots.isEmpty {
+            return memorySlots.compactMap { $0 }.sorted { $0.id < $1.id }
+        }
+        return loopSelectedSlots.compactMap { memorySlots[$0 - 1] }
+    }
+
+    private var loopSlotSummary: String {
+        let slots = loopSlots()
+        if slots.isEmpty {
+            return loopSelectedSlots.isEmpty ? "无已存槽位" : "勾选的槽位均为空"
+        }
+        let ids = slots.map { String($0.id) }.joined(separator: " → ")
+        return loopSelectedSlots.isEmpty ? "全部已存槽位（\(ids)）" : "按勾选顺序 \(ids)"
     }
 
     private func saveCurrentHeights(to slotId: Int) {
@@ -1487,24 +1712,28 @@ struct ContentView: View {
         memorySlots[slotId - 1] = slot
         currentSlot = slotId
         persist(slot)
-        ble.log("提示", "已保存当前角度到记忆槽 \(slotId)")
+        ble.log("提示", "已保存当前角度到 \(slotName(slotId))")
     }
 
     private func loadMemorySlot(_ slotId: Int) {
         guard let slot = memorySlots[slotId - 1] else {
-            ble.alarm("记忆槽为空", "记忆槽 \(slotId) 暂无高度数据", true)
+            ble.alarm("记忆槽为空", "\(slotName(slotId)) 暂无高度数据", true)
             return
         }
         angles = anglesFromHeights(normalizedHeights(slot.heights))
         currentSlot = slotId
-        ble.log("提示", "已加载记忆槽 \(slotId) 的角度数据")
+        ble.log("提示", "已加载 \(slotName(slotId)) 的角度数据")
     }
 
     private func clearMemorySlot(_ slotId: Int) {
         memorySlots[slotId - 1] = nil
         UserDefaults.standard.removeObject(forKey: memoryKey(slotId))
         if currentSlot == slotId { currentSlot = nil }
-        ble.log("提示", "已清除记忆槽 \(slotId)")
+        if let index = loopSelectedSlots.firstIndex(of: slotId) {
+            loopSelectedSlots.remove(at: index)
+            persistSlotSelection()
+        }
+        ble.log("提示", "已清除 \(slotName(slotId))")
     }
 
     private func persist(_ slot: MemorySlot) {
@@ -1514,6 +1743,10 @@ struct ContentView: View {
 
     private func memoryKey(_ slotId: Int) -> String {
         "motor_memory_slot_\(slotId)"
+    }
+
+    private func labelKey(_ slotId: Int) -> String {
+        "motor_memory_slot_label_\(slotId)"
     }
 
     private func normalizedHeights(_ source: [Double]) -> [Double] {
@@ -1560,10 +1793,12 @@ struct ContentView: View {
 
     private func runMemoryLoop() async {
         guard let params = validatedLoopParams() else { return }
-        // 按槽位顺序（1→2→3）依次执行，跳过空槽。
-        let slots = memorySlots.compactMap { $0 }.sorted { $0.id < $1.id }
+        // 按勾选先后顺序依次执行；未勾选任何槽时默认全部已存槽位（槽号 1→6）。
+        let slots = loopSlots()
         guard !slots.isEmpty else {
-            ble.alarm("没有可用记忆槽", "请先保存角度数据", true)
+            ble.alarm("没有可用记忆槽",
+                      loopSelectedSlots.isEmpty ? "请先保存角度数据" : "勾选的记忆槽均为空，请先保存数据或调整勾选",
+                      true)
             return
         }
 
@@ -1583,17 +1818,17 @@ struct ContentView: View {
                 runningSlot = slot.id // 高亮当前正在测试的记忆槽
 
                 // 1) 下发并等待该槽全部电机执行到位（含未到位自动重发）。
-                loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] 槽位 \(slot.id) · 执行中…"
-                ble.log("提示", "下发记忆槽 \(slot.id)：[\(slot.heights.map { String(Int($0)) }.joined(separator: ", "))]")
+                loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] \(slotName(slot.id)) · 执行中…"
+                ble.log("提示", "下发 \(slotName(slot.id))：[\(slot.heights.map { String(Int($0)) }.joined(separator: ", "))]")
                 let arrived = await ble.dispatchAndWait(heights: normalizedHeights(slot.heights), limit: limCmd)
                 if loopShouldStop || !ble.connected { break }
                 if !arrived {
-                    ble.log("警告", "记忆槽 \(slot.id) 未全部到位，继续后续流程")
+                    ble.log("警告", "\(slotName(slot.id)) 未全部到位，继续后续流程")
                 }
 
                 // 2) 到位后保持下方设定的睡眠时间，再进入下一个记忆槽。
                 if params.sleepMs > 0 {
-                    loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] 槽位 \(slot.id) · 睡眠 \(String(format: "%.1f", Double(params.sleepMs) / 1000))s…"
+                    loopStatus = "记忆槽 [\(cycle)/\(params.cycles)] \(slotName(slot.id)) · 睡眠 \(String(format: "%.1f", Double(params.sleepMs) / 1000))s…"
                     await interruptibleSleep(milliseconds: params.sleepMs)
                 }
             }
@@ -1648,6 +1883,7 @@ struct ContentView: View {
 struct MotorSliderRow: View {
     let index: Int
     @Binding var angle: Double
+    var onSend: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1656,7 +1892,15 @@ struct MotorSliderRow: View {
             Text(HeightMap.displayAngle(angle))
                 .font(.system(.caption, design: .monospaced))
                 .foregroundColor(Theme.ink)
-                .frame(width: 92, alignment: .trailing)
+                .frame(width: 52, alignment: .trailing)
+            if let onSend {
+                // 单发：只驱动本行电机，其余电机保持不动
+                Button("单发", action: onSend)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.mini)
+                    .tint(Theme.signal)
+            }
         }
     }
 }
