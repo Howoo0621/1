@@ -29,6 +29,21 @@ typedef enum {
 } light_pattern_t;
 
 /**
+ * @brief State-driven effect layer enumeration.
+ *
+ * Independent of the legacy pattern system; set to NONE to fall back to the
+ * old pattern behaviour. The main loop maps each FSM state to an effect and
+ * calls lightshow_set_effect() every tick.
+ */
+typedef enum {
+    LIGHT_EFFECT_NONE = 0,   /**< Effect layer disabled — use legacy pattern. */
+    LIGHT_EFFECT_IDLE,       /**< White solid. */
+    LIGHT_EFFECT_RUNNING,    /**< Yellow-green breathing. */
+    LIGHT_EFFECT_FINISHED,   /**< Yellow-green fast blink 3 times. */
+    LIGHT_EFFECT_ERROR       /**< Orange-red fast blink (continuous). */
+} light_effect_t;
+
+/**
  * @brief Initialize the lightshow module and the underlying strip HAL; both strips start from OFF.
  *
  * @return None.
@@ -50,6 +65,19 @@ void lightshow_next_pattern(uint8_t strip);
  * @return The current pattern; returns LIGHT_PATTERN_OFF if the index is invalid.
  */
 light_pattern_t lightshow_get_pattern(uint8_t strip);
+
+/**
+ * @brief Set the effect for one strip.
+ *
+ * Pass LIGHT_EFFECT_NONE to disable the effect layer and restore legacy
+ * pattern behaviour. When the same effect is set again the call is ignored
+ * so the animation phase is not reset.
+ *
+ * @param strip  Strip index, range 0 to 1.
+ * @param effect The effect to apply (IDLE / RUNNING / FINISHED / ERROR / NONE).
+ * @return None.
+ */
+void lightshow_set_effect(uint8_t strip, light_effect_t effect);
 
 /**
  * @brief Advance the animations of both strips and refresh the output.

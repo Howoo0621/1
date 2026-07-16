@@ -9,6 +9,8 @@
 #include "ble_message.h"
 #include "ota.h"
 #include "enum_manager.h"
+#include "mode_fsm.h"
+#include "motor_cmd.h"
 #include "esp_app_desc.h"
 #include <stdio.h>
 #include <string.h>
@@ -368,6 +370,13 @@ void gateway_broadcast_config(void)
              hal_can_recover();
              recovery_start_ms = hal_system_get_tick_ms();
              recovering = true;
+
+             /* CAN bus-off means no motor commands can get through — flag the
+              * active mode (if any) as ERROR so the FSM and lights reflect it. */
+             fsm_mode_t active = motor_cmd_active_fsm_mode();
+             if (active < FSM_MODE_COUNT) {
+                 mode_fsm_report_error(active);
+             }
          }
      } else if (state == HAL_CAN_STATE_STOPPED) {
          if (recovering && (hal_system_get_tick_ms() - recovery_start_ms) >= 50) {
@@ -383,6 +392,14 @@ void gateway_broadcast_config(void)
              hal_can_restart();
          }
      } else if (state == HAL_CAN_STATE_RUNNING) {
+         if (recovering) {
+             /* CAN bus has recovered from a bus-off or stopped condition —
+              * clear any ERROR that the bus fault injected so the mode can
+              * be retried. */
+             for (int i = 0; i < FSM_MODE_COUNT; i++) {
+                 mode_fsm_clear_error((fsm_mode_t)i);
+             }
+         }
          recovering = false;
          uint8_t tec, rec;
          if (hal_can_get_error_counters(&tec, &rec)) {
@@ -585,11 +602,34 @@ void gateway_can_rx_handler(void)
                     ble_message_send_fmt("{\"motor\":\"DC\", \"id\":%lu, \"status\":\"sensor_error\", "
                                     "\"msg\":\"Motor %lu encoder read failed\", \"height\":%d}\n",
                                     (unsigned long)id, (unsigned long)id, current_height);
+
+                    /* Encoder failure means position feedback is unreliable —
+                     * flag the active mode as ERROR so the user sees a red light. */
+                    fsm_mode_t active = motor_cmd_active_fsm_mode();
+                    if (active < FSM_MODE_COUNT) {
+                        mode_fsm_report_error(active);
+                    }
                 } else if (!is_sensor_error && motor_sensor_error[id - 1]) {
                     motor_sensor_error[id - 1] = false;
                     ble_message_send_fmt("{\"motor\":\"DC\", \"id\":%lu, \"status\":\"sensor_recovered\", "
                                     "\"msg\":\"Motor %lu encoder recovered\", \"height\":%d}\n",
                                     (unsigned long)id, (unsigned long)id, current_height);
+
+                    /* If no motor still has a sensor fault, the fault condition
+                     * is gone — clear the ERROR on the active mode. */
+                    bool any_sensor_fault = false;
+                    for (int j = 0; j < MOTOR_TOTAL_COUNT; j++) {
+                        if (motor_sensor_error[j]) {
+                            any_sensor_fault = true;
+                            break;
+                        }
+                    }
+                    if (!any_sensor_fault) {
+                        fsm_mode_t active = motor_cmd_active_fsm_mode();
+                        if (active < FSM_MODE_COUNT) {
+                            mode_fsm_clear_error(active);
+                        }
+                    }
                 } else if (!is_sensor_error) {
                     ble_message_send_fmt("{\"motor\":\"DC\", \"id\":%lu, \"status\":\"%s\", \"height\":%d}\n",
                                     (unsigned long)id, status_str, current_height);
@@ -605,12 +645,23 @@ void gateway_can_rx_handler(void)
 }
 
 /**
- * @brief Send the local motor status feedback CAN frame.
+ * @brief Report whether the motor command queue is completely idle.
  *
- * @param base_mode Base mode field, occupying the low 2 bits of the protocol.
- * @param status_code Status code field, occupying the high 3 bits of the protocol.
- * @return None.
+ * Returns true only when no motor is currently executing AND the queue
+ * contains no pending tasks — i.e. every dispatched motor has either
+ * arrived or been skipped. Used by motor_cmd_tick() to gate advancement
+ * to the next step of a multi-step sequence.
+ *
+ * @return true if the queue is idle; false otherwise.
  */
+bool gateway_is_queue_idle(void)
+{
+    if (current_motor_index != -1) return false;
+    for (int i = 0; i < MOTOR_TOTAL_COUNT; i++) {
+        if (motor_queue[i].valid) return false;
+    }
+    return true;
+}
 
 /**
  * @brief Start the next motor task in the queue.
@@ -740,6 +791,15 @@ void gateway_update_motor_queue(void)
         motor_queue[current_motor_index].valid = false;
         current_motor_index = -1;
 
+        /* Motor stalled after all retries exhausted — the active mode cannot
+         * complete normally. Flag it as ERROR so the FSM and lights reflect it. */
+        {
+            fsm_mode_t active = motor_cmd_active_fsm_mode();
+            if (active < FSM_MODE_COUNT) {
+                mode_fsm_report_error(active);
+            }
+        }
+
         // Set the start delay.
         system_config_t *cfg = config_mgr_get();
         motor_start_delay_counter = cfg->motor_start_delay;
@@ -754,6 +814,15 @@ void gateway_update_motor_queue(void)
             ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_timeout\", \"id\":%d, \"msg\":\"Motor timeout, skipping\"}\n", motor_id);
             motor_queue[current_motor_index].valid = false;
             current_motor_index = -1;
+
+            /* Motor did not arrive within the timeout window — the active mode
+             * cannot complete normally. Flag it as ERROR. */
+            {
+                fsm_mode_t active = motor_cmd_active_fsm_mode();
+                if (active < FSM_MODE_COUNT) {
+                    mode_fsm_report_error(active);
+                }
+            }
 
             // Set the start delay.
             system_config_t *cfg = config_mgr_get();
@@ -779,7 +848,7 @@ void gateway_update_motor_queue(void)
  * @param current_limit Maximum adjacent-motor angle difference allowed by this command, in degrees.
  * @return None.
  */
-static void execute_gateway_commands(long long ts, float a1, float a2, float a3,
+void execute_gateway_commands(long long ts, float a1, float a2, float a3,
                                      float a4, float a5, float a6, float current_limit)
 {
     if (last_valid_timestamp != 0 && ts <= last_valid_timestamp) {
@@ -881,6 +950,11 @@ static void handle_estop(void)
     } else {
         ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"ESTOP send failed after 3 retries\"}\n");
     }
+}
+
+void gateway_estop(void)
+{
+    handle_estop();
 }
 
 /**

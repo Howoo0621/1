@@ -19,6 +19,8 @@ idf_component_register(
         "app/indicator.c"
         "app/buttons.c"
         "app/lightshow.c"
+        "app/mode_fsm.c"
+        "app/motor_cmd.c"
         "app/ble_message.c"
     INCLUDE_DIRS
         "config"

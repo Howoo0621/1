@@ -10,11 +10,23 @@
 #define BREATHE_PERIOD_TICKS    200   /**< Full breathe period, about 2000 ms. */
 #define RAINBOW_HUE_STEP        2     /**< Rainbow hue step per tick (on the 0~255 ring). */
 
+/* ---- State-effect layer timing (1 tick = CONTROL_LOOP_MS = 10 ms) ---- */
+#define YELLOWGREEN_R           220   /**< Brand yellow-green red component. */
+#define YELLOWGREEN_G           255   /**< Brand yellow-green green component. */
+#define YELLOWGREEN_B           3     /**< Brand yellow-green blue component. */
+#define ORANGE_R                255   /**< Orange-red red component (error colour). */
+#define ORANGE_G                60    /**< Orange-red green component (error colour). */
+#define ORANGE_B                0     /**< Orange-red blue component (error colour). */
+#define IDLE_WHITE              255   /**< Idle white brightness (0~255, adjustable). */
+#define FINISH_ON_TICKS         10    /**< Finished blink: 100 ms on / 100 ms off. */
+#define ERROR_ON_TICKS          25    /**< Error blink: 250 ms on / 250 ms off. */
+
 /** @brief Runtime state of a single strip's state machine. */
 typedef struct {
-    light_pattern_t pattern;   /**< Current pattern (state-machine state). */
-    uint32_t        phase;     /**< Tick count since entering the current pattern. */
-    bool            dirty;     /**< Pattern just switched, needs one forced refresh. */
+    light_pattern_t  pattern;   /**< Current pattern (state-machine state). */
+    uint32_t         phase;     /**< Tick count since entering the current pattern. */
+    bool             dirty;     /**< Pattern just switched, needs one forced refresh. */
+    light_effect_t   effect;    /**< Current effect layer state. */
 } strip_state_t;
 
 /** @brief State-machine instance for each of the two strips. */
@@ -61,6 +73,56 @@ static void hsv_to_rgb(uint8_t h, uint8_t s, uint8_t v,
 }
 
 /**
+ * @brief Render one frame for the current effect (state-effect layer,
+ *        independent of the legacy pattern system).
+ *
+ * @param strip Strip index.
+ * @return None.
+ */
+static void render_effect(uint8_t strip)
+{
+    strip_state_t *st = &s_state[strip];
+
+    switch (st->effect) {
+        case LIGHT_EFFECT_IDLE:{
+            hal_strip_fill(strip, IDLE_WHITE, IDLE_WHITE, IDLE_WHITE);
+            break;
+        }
+
+        case LIGHT_EFFECT_RUNNING: {
+            /* Triangle-wave brightness 30% → 100% → 30%, one cycle = 2 s. */
+            uint32_t p    = st->phase % BREATHE_PERIOD_TICKS;
+            uint32_t half = BREATHE_PERIOD_TICKS / 2;
+            uint32_t ramp = (p < half) ? (p * 100 / half)
+                                       : ((BREATHE_PERIOD_TICKS - p) * 100 / half); /* 0~100 */
+            uint32_t pct  = 30 + ramp * 70 / 100;   /* 30~100 */
+            hal_strip_fill(strip, (uint16_t)YELLOWGREEN_R * pct / 100,
+                                  (uint16_t)YELLOWGREEN_G * pct / 100,
+                                  (uint16_t)YELLOWGREEN_B * pct / 100);
+            break;
+        }
+
+        case LIGHT_EFFECT_FINISHED: {
+            bool on = ((st->phase / FINISH_ON_TICKS) % 2) == 0;
+            hal_strip_fill(strip, on ? YELLOWGREEN_R : 0, on ? YELLOWGREEN_G : 0, on ? YELLOWGREEN_B : 0);
+            break;
+        }
+
+        case LIGHT_EFFECT_ERROR: {
+            bool on = ((st->phase / ERROR_ON_TICKS) % 2) == 0;
+            hal_strip_fill(strip, on ? ORANGE_R : 0, on ? ORANGE_G : 0, on ? ORANGE_B : 0);
+            break;
+        }
+
+        default:
+            hal_strip_clear(strip);
+            break;
+    }
+
+    hal_strip_refresh(strip);
+}
+
+/**
  * @brief Render one frame of a single strip based on the current pattern and phase, then refresh the output.
  *
  * @param strip Strip index.
@@ -69,7 +131,15 @@ static void hsv_to_rgb(uint8_t h, uint8_t s, uint8_t v,
 static void render_strip(uint8_t strip)
 {
     strip_state_t *st = &s_state[strip];
-    uint16_t count = hal_strip_led_count();
+
+    /* Effect layer takes priority: when an effect is set the legacy
+     * pattern is ignored. */
+    if (st->effect != LIGHT_EFFECT_NONE) {
+        render_effect(strip);
+        return;
+    }
+
+    uint16_t count = hal_strip_led_count(strip);
 
     switch (st->pattern) {
         case LIGHT_PATTERN_OFF:
@@ -151,6 +221,7 @@ void lightshow_init(void)
         s_state[i].pattern = LIGHT_PATTERN_OFF;
         s_state[i].phase   = 0;
         s_state[i].dirty   = true;
+        s_state[i].effect  = LIGHT_EFFECT_NONE;
     }
 }
 
@@ -168,6 +239,30 @@ void lightshow_next_pattern(uint8_t strip)
     s_state[strip].pattern = (light_pattern_t)((s_state[strip].pattern + 1) % LIGHT_PATTERN_COUNT);
     s_state[strip].phase   = 0;
     s_state[strip].dirty   = true;
+}
+
+/**
+ * @brief Set the effect for one strip.
+ *
+ * Pass LIGHT_EFFECT_NONE to disable the effect layer and restore legacy
+ * pattern behaviour. When the same effect is set again the call is ignored
+ * so the animation phase is not reset.
+ *
+ * @param strip  Strip index, range 0 to 1.
+ * @param effect The effect to apply (IDLE / RUNNING / FINISHED / ERROR / NONE).
+ * @return None.
+ */
+void lightshow_set_effect(uint8_t strip, light_effect_t effect)
+{
+    if (strip >= HAL_STRIP_COUNT) {
+        return;
+    }
+    if (s_state[strip].effect == effect) {
+        return;                 /* No change — keep animation phase so it is not reset */
+    }
+    s_state[strip].effect = effect;
+    s_state[strip].phase  = 0;
+    s_state[strip].dirty  = true;
 }
 
 /**
@@ -196,7 +291,10 @@ void lightshow_tick(void)
     for (uint8_t i = 0; i < HAL_STRIP_COUNT; i++) {
         strip_state_t *st = &s_state[i];
 
-        if (st->dirty || pattern_is_animated(st->pattern)) {
+        bool animated = (st->effect != LIGHT_EFFECT_NONE)
+                            ? (st->effect != LIGHT_EFFECT_IDLE)   /* IDLE is static; all other effects are animated */
+                            : pattern_is_animated(st->pattern);
+        if (st->dirty || animated) {
             render_strip(i);
             st->dirty = false;
         }
