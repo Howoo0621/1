@@ -1,0 +1,77 @@
+======================================================================
+L2-M10 Timeout Fault Test
+Test time: 2026-06-17 19:01:07
+Speed: 1500
+======================================================================
+
+=== FORWARD TEST (0° -> 71.5°) ===
+Triggered: True
+Reason: 2
+Time: 7829 ms
+Angle: N/A
+
+     372 | MT6701 raw=14640 angle_x100=32167 err=0
+     394 | RUN state=1 status=1 sub=1 angle=3.22 target=71.50 pwm=1500 raw=321.68 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+     989 | MT6701 raw=14845 angle_x100=32618 err=0
+    1011 | RUN state=1 status=1 sub=1 angle=7.72 target=71.50 pwm=1500 raw=326.18 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    1608 | MT6701 raw=15055 angle_x100=33079 err=0
+    1630 | RUN state=1 status=1 sub=1 angle=12.35 target=71.50 pwm=1500 raw=330.80 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    2225 | MT6701 raw=15262 angle_x100=33534 err=0
+    2247 | RUN state=1 status=1 sub=1 angle=16.87 target=71.50 pwm=1500 raw=335.35 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    2844 | MT6701 raw=15470 angle_x100=33991 err=0
+    2866 | RUN state=1 status=1 sub=1 angle=21.43 target=71.50 pwm=1500 raw=339.92 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    3461 | MT6701 raw=15677 angle_x100=34446 err=0
+    3483 | RUN state=1 status=1 sub=1 angle=25.97 target=71.50 pwm=1500 raw=344.47 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    4080 | MT6701 raw=15885 angle_x100=34903 err=0
+    4102 | RUN state=1 status=1 sub=1 angle=30.54 target=71.50 pwm=1500 raw=349.04 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    4697 | MT6701 raw=16092 angle_x100=35358 err=0
+    4719 | RUN state=1 status=1 sub=1 angle=35.08 target=71.50 pwm=1500 raw=353.58 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    5316 | MT6701 raw=16300 angle_x100=35815 err=0
+    5338 | RUN state=1 status=1 sub=1 angle=39.64 target=71.50 pwm=1500 raw=358.15 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    5933 | MT6701 raw=121 angle_x100=265 err=0
+    5955 | RUN state=1 status=1 sub=1 angle=44.14 target=71.50 pwm=1500 raw=2.66 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    6551 | MT6701 raw=325 angle_x100=714 err=0
+    6573 | RUN state=1 status=1 sub=1 angle=48.61 target=71.50 pwm=1500 raw=7.14 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    7167 | MT6701 raw=527 angle_x100=1157 err=0
+    7189 | RUN state=1 status=1 sub=1 angle=53.06 target=71.50 pwm=1500 raw=11.58 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    7786 | MT6701 raw=731 angle_x100=1606 err=0
+    7808 | RUN state=1 status=1 sub=1 angle=57.52 target=71.50 pwm=1500 raw=16.06 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    7829 | Motor controller entered ERROR reason=2 pwm=0
+
+=== REVERSE TEST (71.5° -> 0°) ===
+Triggered: True
+Reason: 2
+Time: 7893 ms
+Angle: N/A
+
+     437 | MT6701 raw=1363 angle_x100=2994 err=0
+     459 | RUN state=1 status=1 sub=1 angle=71.40 target=1.50 pwm=-1500 raw=29.95 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    1056 | MT6701 raw=1173 angle_x100=2577 err=0
+    1078 | RUN state=1 status=1 sub=1 angle=67.26 target=1.50 pwm=-1500 raw=25.77 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    1673 | MT6701 raw=886 angle_x100=1946 err=0
+    1695 | RUN state=1 status=1 sub=1 angle=60.96 target=1.50 pwm=-1500 raw=19.47 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    2292 | MT6701 raw=665 angle_x100=1461 err=0
+    2314 | RUN state=1 status=1 sub=1 angle=56.11 target=1.50 pwm=-1500 raw=14.61 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    2909 | MT6701 raw=448 angle_x100=984 err=0
+    2931 | RUN state=1 status=1 sub=1 angle=51.35 target=1.50 pwm=-1500 raw=9.84 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    3528 | MT6701 raw=232 angle_x100=509 err=0
+    3549 | RUN state=1 status=1 sub=1 angle=46.59 target=1.50 pwm=-1500 raw=5.10 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    4143 | MT6701 raw=18 angle_x100=39 err=0
+    4165 | RUN state=1 status=1 sub=1 angle=41.92 target=1.50 pwm=-1500 raw=0.40 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    4761 | MT6701 raw=16184 angle_x100=35560 err=0
+    4783 | RUN state=1 status=1 sub=1 angle=37.14 target=1.50 pwm=-1500 raw=355.61 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    5378 | MT6701 raw=15974 angle_x100=35099 err=0
+    5400 | RUN state=1 status=1 sub=1 angle=32.51 target=1.50 pwm=-1500 raw=350.99 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    5997 | MT6701 raw=15762 angle_x100=34633 err=0
+    6019 | RUN state=1 status=1 sub=1 angle=27.86 target=1.50 pwm=-1500 raw=346.33 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    6615 | MT6701 raw=15550 angle_x100=34167 err=0
+    6636 | RUN state=1 status=1 sub=1 angle=23.23 target=1.50 pwm=-1500 raw=341.67 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    7233 | MT6701 raw=15337 angle_x100=33699 err=0
+    7255 | RUN state=1 status=1 sub=1 angle=18.56 target=1.50 pwm=-1500 raw=336.99 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    7850 | MT6701 raw=15125 angle_x100=33233 err=0
+    7872 | RUN state=1 status=1 sub=1 angle=13.91 target=1.50 pwm=-1500 raw=332.34 map=1 min=318.43 max=33.55 span=75.12 fault=0 enc_err=0
+    7893 | Motor controller entered ERROR reason=2 pwm=0
+
+======================================================================
+RESULT: L2-M10 TEST PASSED
+======================================================================

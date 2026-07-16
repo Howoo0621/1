@@ -10,6 +10,20 @@
 #include "apm32f10x_can.h"
 #include <math.h>
 
+    // #include "apm32f10x_usart.h"
+
+    // /* Temporary debug print for CAN enum diagnosis. */
+    // static void CanDbgPrint(const char *msg)
+    // {
+    //     const char *p = msg;
+    //     while (*p != '\0')
+    //     {
+    //         while (USART_ReadStatusFlag(USART1, USART_FLAG_TXBE) == RESET) { }
+    //         USART_TxData(USART1, (uint16_t)*p);
+    //         p++;
+    //     }
+    // }
+
 static CAN_RxMessage_T s_pendingRx;
 static uint8_t s_hasPendingRx = 0U;
 static uint8_t s_subMode = 0U;
@@ -46,16 +60,38 @@ static uint8_t  s_ackId      = 0U;   /* id to report in the pending ACK        *
 static uint32_t s_ackDueMs   = 0U;   /* when the pending ACK is due            */
 static uint32_t s_ackSeq     = 0U;   /* per-schedule counter, varies the backoff */
 
-/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32. */
+/* ---- Boot-time tick counter for physical-position enumeration ----
+ * s_tickStart:    captured once near the start of app boot.
+ * s_tickLocked:   frozen when the first ENUM_POLL arrives (all nodes get
+ *                 the broadcast simultaneously, so the tick delta reflects
+ *                 power-on order: larger = powered earlier).
+ * s_tickRunning:  1 while counting, 0 after the first POLL freezes the tick. */
+static uint32_t s_tickStart   = 0U;
+static uint32_t s_tickLocked  = 0U;
+static uint8_t  s_tickRunning = 0U;
+
+void CanServiceBootTickStart(void)
+{
+    if (s_tickRunning == 0U && s_tickLocked == 0U)
+    {
+        s_tickStart   = SystemTickGetMs();
+        s_tickRunning = 1U;
+    }
+}
+
+/* Send ENUM_ACK: [0]=id, [1..4]=uid LE32, [5..7]=boot_tick LE24. */
 static void CanServiceSendEnumAck(uint8_t id, uint32_t uid)
 {
-    uint8_t d[5];
+    uint8_t d[8];
     d[0] = id;
     d[1] = (uint8_t)(uid & 0xFFU);
     d[2] = (uint8_t)((uid >> 8) & 0xFFU);
     d[3] = (uint8_t)((uid >> 16) & 0xFFU);
     d[4] = (uint8_t)((uid >> 24) & 0xFFU);
-    CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 5U);
+    d[5] = (uint8_t)(s_tickLocked & 0xFFU);
+    d[6] = (uint8_t)((s_tickLocked >> 8) & 0xFFU);
+    d[7] = (uint8_t)((s_tickLocked >> 16) & 0xFFU);
+    CanSendFrame(CAN_STD_ID_ENUM_ACK, d, 8U);
 }
 
 /* Schedule an ENUM_ACK for `id` after a backoff, so several boards answering
@@ -102,9 +138,17 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
         return false;
     }
 
-    /* Roll-call: a provisioned node answers with its id + uid. */
+    /* Roll-call: a provisioned node answers with its id + uid.
+     * The broadcast POLL also freezes the boot-time tick counter on every
+     * node simultaneously, so the accumulated tick reflects power-on order. */
     if (rx->stdID == CAN_STD_ID_ENUM_POLL)
     {
+        /* Freeze tick on the first POLL received. */
+        if (s_tickRunning != 0U)
+        {
+            s_tickLocked  = SystemTickGetMs() - s_tickStart;
+            s_tickRunning = 0U;
+        }
         uint8_t myId = NodeIdGet();
         if ((myId >= NODE_ID_MIN) && (myId <= NODE_ID_MAX))
         {
@@ -131,6 +175,7 @@ static bool CanServiceHandleEnum(const CAN_RxMessage_T *rx)
      * Adopt the new id only if the frame targets our uid. */
     if (rx->stdID == CAN_STD_ID_ENUM_ASSIGN)
     {
+        //CanDbgPrint("ENUM_RX ASSIGN\r\n");
         if (rx->dataLengthCode >= 5U)
         {
             uint8_t  newId  = rx->data[0];
@@ -180,6 +225,12 @@ static void CanPackU16X100(float angle, uint8_t *out)
 
 void CanServiceInit(void)
 {
+    /* Start the boot-time tick counter. The counter runs from early app boot until
+     * the first ENUM_POLL broadcast freezes it. Because POLL is a broadcast
+     * frame, every node freezes at the same instant — the accumulated tick
+     * therefore reflects power-on order: larger tick = powered earlier. */
+    CanServiceBootTickStart();
+
     /* RX is serviced by polling FIFO0 in CanServicePoll()/CanServiceReceiveCommand().
      * Do NOT enable CAN_INT_F0MP here: there is no USBD1_LP_CAN1_RX0_IRQHandler and
      * the NVIC line is left disabled, so enabling it only adds a latent footgun. */

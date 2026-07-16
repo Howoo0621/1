@@ -60,6 +60,8 @@
 #define X_CRC 0x43u   /* 'C' */
 
 #define TEST_NODE 2u
+#define APP_BROADCAST_NODE OTA_NODE_BROADCAST
+#define CAN_CONFIG_BROADCAST_TARGET 0u
 
 /* ------------------------------------------------------------------ */
 /* Fake host UART: two ring buffers between the sender SM and ota.c.    */
@@ -195,26 +197,43 @@ static bool     g_reboot_seen;       /* 0xB0 CONFIG frame observed */
 static bool     g_bl_update_seen;    /* 0xB2 CONFIG frame observed */
 static bool     g_slave_jumped;
 static unsigned g_data_frames;
+static uint8_t  g_last_config_target;
+static uint8_t  g_last_ping_node;
+static uint8_t  g_last_start_node;
+static bool     g_duplicate_responses;
+static uint8_t  g_present_mask;
 static char     g_last_msg[160];
+
+static void queue_can_response(const uint8_t *resp, uint8_t n)
+{
+    can_frame_t f;
+    memcpy(f.d, resp, n);
+    f.n = n;
+    cq[cq_w & 31] = f;
+    cq_w++;
+}
 
 bool hal_can_send(uint32_t id, const uint8_t *data, uint8_t len, uint32_t timeout_ms)
 {
     (void)timeout_ms;
     if (id == OTA_CAN_ID_REQ) {
+        if (len >= 2 && data[0] == OTA_OP_PING) g_last_ping_node = data[1];
+        if (len >= 2 && data[0] == OTA_OP_START) g_last_start_node = data[1];
         if (len > 0 && data[0] == OTA_OP_DATA) g_data_frames++;
         uint8_t resp[8];
         int jump = 0;
         uint8_t n = ota_handle_frame(&g_slave, data, len, resp, &jump);
         if (jump) g_slave_jumped = true;
         if (n > 0) {
-            can_frame_t f;
-            memcpy(f.d, resp, n);
-            f.n = n;
-            cq[cq_w & 31] = f;
-            cq_w++;
+            queue_can_response(resp, n);
+            if (g_duplicate_responses &&
+                (resp[0] == OTA_ST_ACK || resp[0] == OTA_ST_DONE)) {
+                queue_can_response(resp, n);
+            }
         }
     } else if (id == MASTER_CAN_ID) {
         if (len >= 5 && data[0] == 0x02) {
+            g_last_config_target = data[1];
             if (data[4] == REBOOT_CMD) g_reboot_seen = true;
             if (data[4] == UPDATE_CMD) g_bl_update_seen = true;
         }
@@ -259,9 +278,14 @@ int hal_uart_write(const uint8_t *data, int len)
 /* Monotonic on every call so the master's deadline loops always progress
  * (a path with no CAN response eventually times out instead of spinning). */
 uint32_t hal_system_get_tick_ms(void) { return g_tick++; }
-void     hal_delay_ms(uint32_t ms)    { (void)ms; }
+void     hal_delay_ms(uint32_t ms)    { g_tick += ms; }
 
 bool hal_ble_send(const uint8_t *data, uint16_t len) { (void)data; (void)len; return true; }
+
+uint8_t enum_manager_present_mask(void)
+{
+    return g_present_mask;
+}
 
 void ble_message_send(const char *msg)
 {
@@ -325,6 +349,11 @@ static void reset_world(uint32_t size)
     g_bl_update_seen = false;
     g_slave_jumped = false;
     g_data_frames = 0;
+    g_last_config_target = 0xEEu;
+    g_last_ping_node = 0xEEu;
+    g_last_start_node = 0xEEu;
+    g_duplicate_responses = false;
+    g_present_mask = 0u;
     g_last_msg[0] = '\0';
 
     s_img = g_img;
@@ -344,18 +373,24 @@ static void reset_world(uint32_t size)
 /* Run one full transfer of `size` bytes through the real master + slave.
  * is_bl selects the OTABL (boot-image) flow instead of OTA (app-image); the
  * master framing is identical, only the entry command and pre-roll differ. */
-static void run_transfer_cmd(uint32_t size, bool is_bl)
+static void run_transfer_node(uint32_t size, bool is_bl, unsigned command_node,
+                              bool duplicate_responses)
 {
     char label[64];
-    snprintf(label, sizeof(label), "%s size=%u", is_bl ? "OTABL" : "OTA", (unsigned)size);
+    snprintf(label, sizeof(label), "%s node=%u size=%u",
+             is_bl ? "OTABL" : "OTA", command_node, (unsigned)size);
 
     fill_pattern(g_img, size);
     reset_world(size);
+    g_duplicate_responses = duplicate_responses;
+    if (command_node == APP_BROADCAST_NODE) {
+        g_present_mask = (uint8_t)(1u << (TEST_NODE - 1u));
+    }
 
     uint32_t crc = crc32_image(g_img, size);
     char line[80];
     snprintf(line, sizeof(line), is_bl ? "OTABL,%u,%u,%08lx" : "OTA,%u,%u,%08lx",
-             TEST_NODE, (unsigned)size, (unsigned long)crc);
+             command_node, (unsigned)size, (unsigned long)crc);
 
     bool ok = is_bl ? ota_try_handle_bootloader_command(line)
                     : ota_try_handle_command(line);
@@ -371,6 +406,16 @@ static void run_transfer_cmd(uint32_t size, bool is_bl)
         snprintf(msg, sizeof(msg), "%s: 0xB0 reboot-to-bootloader frame sent", label);
         CHECK(g_reboot_seen && !g_bl_update_seen, msg);
     }
+    uint8_t expected_config_target =
+        (command_node == APP_BROADCAST_NODE) ? CAN_CONFIG_BROADCAST_TARGET : (uint8_t)command_node;
+    snprintf(msg, sizeof(msg), "%s: CONFIG target byte is correct", label);
+    CHECK(g_last_config_target == expected_config_target, msg);
+    uint8_t expected_ping_node =
+        (command_node == APP_BROADCAST_NODE) ? (uint8_t)TEST_NODE : (uint8_t)command_node;
+    snprintf(msg, sizeof(msg), "%s: PING node byte is correct", label);
+    CHECK(g_last_ping_node == expected_ping_node, msg);
+    snprintf(msg, sizeof(msg), "%s: START node byte is correct", label);
+    CHECK(g_last_start_node == (uint8_t)command_node, msg);
     snprintf(msg, sizeof(msg), "%s: slave received exactly size bytes", label);
     CHECK(g_slave.recv == size, msg);
     snprintf(msg, sizeof(msg), "%s: slave committed (END->DONE)", label);
@@ -385,6 +430,11 @@ static void run_transfer_cmd(uint32_t size, bool is_bl)
     CHECK(g_data_frames == expected_data_frames(size), msg);
     snprintf(msg, sizeof(msg), "%s: 'done' reported and OTA released", label);
     CHECK(strstr(g_last_msg, "done") != NULL && !ota_is_active(), msg);
+}
+
+static void run_transfer_cmd(uint32_t size, bool is_bl)
+{
+    run_transfer_node(size, is_bl, TEST_NODE, false);
 }
 
 /* End-to-end across sizes that stress every framing seam:
@@ -417,6 +467,11 @@ static void test_bootloader_sizes(void)
     }
 }
 
+static void test_app_broadcast_node_255(void)
+{
+    run_transfer_node(2500, false, APP_BROADCAST_NODE, true);
+}
+
 /* A non-OTA line is declined so the gateway can parse it as something else, and
  * the two OTA commands do not cross-trigger each other's handler. */
 static void test_command_routing(void)
@@ -439,6 +494,14 @@ static void test_bad_node_rejected(void)
     CHECK(!g_reboot_seen, "bad node does not reboot any target");
     CHECK(strstr(g_last_msg, "usage") != NULL, "bad node reports a usage error");
     CHECK(!ota_is_active(), "OTA flag cleared after rejected command");
+
+    reset_world(0);
+    handled = ota_try_handle_bootloader_command("OTABL,255,100,00000000");
+    CHECK(handled, "bootloader broadcast command is consumed");
+    CHECK(!g_bl_update_seen, "bootloader broadcast does not send 0xB2");
+    CHECK(strstr(g_last_msg, "broadcast disabled") != NULL,
+          "bootloader broadcast reports why it is rejected");
+    CHECK(!ota_is_active(), "OTA flag cleared after rejected bootloader broadcast");
 }
 
 int main(void)
@@ -446,6 +509,7 @@ int main(void)
     printf("test_ota_bridge\n");
     RUN(test_sizes);
     RUN(test_bootloader_sizes);
+    RUN(test_app_broadcast_node_255);
     RUN(test_command_routing);
     RUN(test_bad_node_rejected);
     return SUMMARY();

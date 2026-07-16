@@ -1,0 +1,18 @@
+======================================================================
+L2-M12 Current Sense Qualitative Test Report
+Test time: 2026-06-29 16:46:22
+======================================================================
+
+DP100 CSV: 0629164616928.CSV
+
+Trend: Insufficient data (FAIL)
+
+Test Results:
+
+  Stop:     avg=0mA, max=0mA
+  No-load:  N/A
+  Brake:    N/A
+
+DP100 CSV used: 0629164616928.CSV
+
+RESULT: FAIL

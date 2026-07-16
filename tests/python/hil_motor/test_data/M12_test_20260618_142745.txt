@@ -1,0 +1,16 @@
+======================================================================
+L2-M12 Current Sense Qualitative Test
+Test time: 2026-06-18 14:27:47
+======================================================================
+
+Requirement: Trend direction only (EVT stage)
+HW-002: Current offset ~40mA (known issue)
+
+Stop       | 98          | 0               
+No-load    | 39          | 0               
+Braking    | 75          | 0               
+
+Trend: NOT monotonic (FAIL)
+Zero offset: 98 mA
+
+RESULT: L2-M12 TEST FAILED

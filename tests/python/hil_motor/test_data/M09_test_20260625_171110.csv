@@ -1,0 +1,28 @@
+Timestamp_ms,Line
+41,RUN state=1 status=1 sub=1 angle=1.55 target=71.50 pwm=115 raw=166.93 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+663,RUN state=1 status=1 sub=1 angle=17.14 target=71.50 pwm=10000 raw=184.02 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+1278,RUN state=1 status=1 sub=1 angle=40.67 target=71.50 pwm=10000 raw=209.60 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+1899,RUN state=1 status=1 sub=1 angle=43.41 target=71.50 pwm=10000 raw=212.43 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+2515,RUN state=1 status=1 sub=1 angle=55.71 target=71.50 pwm=8058 raw=225.99 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+3135,RUN state=1 status=1 sub=1 angle=61.63 target=71.50 pwm=7675 raw=232.40 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+3752,RUN state=1 status=1 sub=1 angle=62.32 target=71.50 pwm=4789 raw=233.15 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+4372,RUN state=1 status=1 sub=1 angle=62.48 target=71.50 pwm=4789 raw=233.33 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+4989,RUN state=1 status=1 sub=1 angle=62.52 target=71.50 pwm=4789 raw=233.37 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+5609,RUN state=1 status=1 sub=1 angle=62.54 target=71.50 pwm=4789 raw=233.39 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+6232,RUN state=2 status=3 sub=1 angle=62.60 target=62.54 pwm=0 raw=233.46 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+6852,RUN state=2 status=3 sub=1 angle=62.64 target=62.54 pwm=0 raw=233.50 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+7470,RUN state=2 status=3 sub=1 angle=62.70 target=62.54 pwm=0 raw=233.57 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+8089,RUN state=2 status=3 sub=1 angle=62.74 target=62.54 pwm=0 raw=233.61 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+8706,RUN state=2 status=3 sub=1 angle=62.86 target=62.54 pwm=0 raw=233.75 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+9327,RUN state=2 status=3 sub=1 angle=62.90 target=62.54 pwm=0 raw=233.79 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+9944,RUN state=2 status=3 sub=1 angle=62.98 target=62.54 pwm=0 raw=233.88 map=1 min=165.23 max=246.97 span=81.74 fault=0 enc_err=0
+
+Summary,Value
+ProtectionTriggered,False
+FaultType,N/A
+FaultCode,N/A
+TriggerTime_ms,N/A
+Current_mA,N/A
+CANFaultFrame,N/A
+HardwareLimitStatus,N/A
+RecoveryResult,MANUAL_ENTRY_REQUIRED

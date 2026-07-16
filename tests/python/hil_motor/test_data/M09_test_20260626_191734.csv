@@ -1,0 +1,12 @@
+Timestamp_ms,Line,CAN_Status
+524,RUN state=1 status=1 sub=1 angle=5.08 target=71.50 pwm=10000 raw=167.56 map=1 min=161.94 max=243.98 span=82.05 fault=0 enc_err=0,
+1141,RUN state=1 status=1 sub=1 angle=30.83 target=71.50 pwm=10000 raw=195.78 map=1 min=161.94 max=243.98 span=82.05 fault=0 enc_err=0,
+1760,RUN state=1 status=1 sub=1 angle=50.56 target=71.50 pwm=10000 raw=217.29 map=1 min=161.94 max=243.98 span=82.05 fault=0 enc_err=0,
+
+Summary,Value
+ProtectionTriggered,True
+FaultType,OVERCURRENT
+FaultCode,4
+TriggerTime_ms,2136
+Current_mA,1473
+CAN_Error_Frame,No

@@ -1,0 +1,29 @@
+============================================================
+L2-M08 Trapezoidal Velocity Profile Test
+Target: 0° → 71.5°
+Test time: 2026-07-02 10:09:46
+============================================================
+Calibration: OK
+Initial angle: 14.33°
+Moved to start angle: 1.66°
+
+============================================================
+Test Results
+============================================================
+Start angle: 1.66°
+Target angle: 71.50°
+Final angle: 70.15°
+Total angle traveled: 68.49°
+Total time: 2.496s
+Average velocity: 27.44 dps
+Peak velocity: 66.47 dps (≤ 120 dps)
+Peak acceleration: 609.02 dps² (≤ 360 dps²)
+Settling error: 1.35° (≤ 1.5°)
+Data points: 57
+
+Evaluation:
+  Peak velocity ≤ 120 dps: PASS (66.47)
+  Peak acceleration ≤ 360 dps²: FAIL (609.02)
+  Settling stability: PASS (1.35°)
+
+RESULT: L2-M08 TEST FAILED

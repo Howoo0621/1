@@ -1,0 +1,18 @@
+======================================================================
+L2-M12 Current Sense Qualitative Test Report
+Test time: 2026-06-29 16:36:50
+======================================================================
+
+DP100 CSV: 0629163640599.CSV
+
+Trend: Stop < No-load < Brake (PASS)
+
+Test Results:
+
+  Stop:     avg=28mA, max=28mA
+  No-load:  avg=50mA, max=92mA
+  Brake:    avg=63mA, max=93mA
+
+DP100 CSV used: 0629163640599.CSV
+
+RESULT: PASS

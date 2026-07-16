@@ -1,0 +1,32 @@
+======================================================================
+L2-M09 Stall Detection Test Report
+Test time: 2026-06-26 14:02:03
+CAN monitor: Enabled
+CAN port: COM8
+======================================================================
+Initial angle: 1.56°
+Start position: 1.56°
+
+======================================================================
+Test Result
+======================================================================
+Protection triggered: OVERCURRENT
+Trigger time: 1876 ms
+Trigger current: 1197 mA
+Fault code: 4
+CAN verification: FAIL (CAN frame missing)
+Hardware limit: PASS (Software protection triggered first)
+Final angle: 36.94°
+Final fault: 4
+Final PWM: 0
+
+======================================================================
+Recovery Verification (MANUAL)
+======================================================================
+Motor is stopped due to protection (fault != 0).
+Please manually verify recovery:
+  1. FAULT_CLR via serial
+  2. Power cycle
+Final fault: 4
+
+RECOVERY RESULT: [MANUAL ENTRY REQUIRED]

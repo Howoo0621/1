@@ -11,6 +11,7 @@
 #include "enum_manager.h"
 #include "mode_fsm.h"
 #include "motor_cmd.h"
+#include "esp_app_desc.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -448,11 +449,17 @@ void gateway_can_rx_handler(void)
     uint8_t  data[8], len;
 
     while (hal_can_receive(&id, data, &len, 0)) {
-        /* ENUM_ACK(id, uid) from a slave answering POLL/OFFER/ASSIGN. */
+        /* ENUM_ACK(id, uid, wait_tick) from a slave answering POLL/OFFER/ASSIGN.
+         * data[0]=id, data[1..4]=uid LE32, data[5..7]=wait_tick LE24 (ms). */
         if (id == CAN_STD_ID_ENUM_ACK && len >= 5) {
             uint32_t uid = (uint32_t)data[1] | ((uint32_t)data[2] << 8) |
                            ((uint32_t)data[3] << 16) | ((uint32_t)data[4] << 24);
-            enum_manager_on_ack(data[0], uid);
+            uint32_t wait_tick = 0;
+            if (len >= 8) {
+                wait_tick = (uint32_t)data[5] | ((uint32_t)data[6] << 8) |
+                            ((uint32_t)data[7] << 16);
+            }
+            enum_manager_on_ack(data[0], uid, wait_tick);
             continue;
         }
 
@@ -1083,6 +1090,13 @@ void gateway_process_line(const char *line)
         return;
     }
     if (ota_try_handle_command(line)) {
+        return;
+    }
+
+    if (strncmp(line, "VERSION", 7) == 0) {
+        const esp_app_desc_t *app_desc = esp_app_get_description();
+        ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"version\", \"fw\":\"%s\"}\n",
+                        app_desc->version);
         return;
     }
 

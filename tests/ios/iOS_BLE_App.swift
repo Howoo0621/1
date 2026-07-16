@@ -233,6 +233,12 @@ enum HeightMap {
     }
     private var calibTrack: [Int: CalibLimit] = [:]
     @Published var calibPanelRows: [CalibPanelRow] = (1...6).map { CalibPanelRow(id: $0) }
+    private var calibWatchdog: Task<Void, Never>?
+    /// 主控固件的标定硬超时是 30s（CALIBRATION_TIMEOUT_MS）。本地看门狗取 40s：
+    /// 正常时主控的 calibration_complete / calibration_timeout 一定先到；只有
+    /// 该终态 BLE 通知丢失（通知不重传）或主控广播失败后静默清态时，才由本地
+    /// 兜底结束界面上的标定状态，否则面板会永远停在"标定中"。
+    private let calibWatchdogSeconds: UInt64 = 40
     
     private var cm: CBCentralManager!
     private var p: CBPeripheral?
@@ -455,13 +461,6 @@ enum HeightMap {
             queueFinished = false
             motorsInRound = 1
             moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
-            // 自动化"快速点两次"：旧版从机固件在静摩擦启动段约 500ms 会误判
-            // 堵转停机；约 400ms 后再发一次同目标指令，落在电机已动起来、
-            // 检测窗口被重置的时机，等效于人工验证有效的双击。同目标幂等，
-            // 对已修复的固件无副作用。
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            if Task.isCancelled { return false }
-            moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
         }
         return false
     }
@@ -478,8 +477,41 @@ enum HeightMap {
     }
     
     func clearCalibPanel() {
+        stopCalibWatchdog()
         calibTrack.removeAll()
         resetCalibPanel()
+    }
+
+    private func startCalibWatchdog() {
+        calibWatchdog?.cancel()
+        calibWatchdog = Task { [weak self] in
+            let seconds = self?.calibWatchdogSeconds ?? 40
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.finishCalibration(unresolvedAs: "超时")
+            self.alarm("标定超时",
+                       "超过 \(seconds)s 未收到主控的标定完成/超时消息，已在本机结束标定状态。\n请检查电机能否转动、机械限位、供电与编码器",
+                       true)
+        }
+    }
+
+    private func stopCalibWatchdog() {
+        calibWatchdog?.cancel()
+        calibWatchdog = nil
+    }
+
+    /// 是否有一轮标定在界面上仍未收尾（看门狗在跑）。
+    var calibrationInFlight: Bool { calibWatchdog != nil }
+
+    /// 结束本轮标定的界面状态：未收到结果的节点行标记为给定状态，
+    /// 电机状态从 calibrating 收回，防止面板永远停在"标定中"。
+    private func finishCalibration(unresolvedAs status: String) {
+        stopCalibWatchdog()
+        calibTrack.removeAll()
+        for row in calibPanelRows where row.status == "标定中" || row.status == "到限中" {
+            updateCalibPanel(row.id) { $0.status = status }
+        }
+        motors = motors.map { $0.st == "calibrating" ? Motor(id: $0.id, pos: $0.pos, st: "standby") : $0 }
     }
     
     private func calibTimeNow() -> String {
@@ -573,8 +605,20 @@ enum HeightMap {
         cancelSupervision()
         guard send("{\"action\":\"calibrate\"}") else { return }
         resetCalibTrack()
+        startCalibWatchdog()
         alarm("系统提示", "自动标定已启动，请等待各节点完成并保存", false)
         motors = motors.map { Motor(id: $0.id, pos: $0.pos, st: "calibrating") }
+    }
+
+    // 急停封装：从机收到 ESTOP 会取消进行中的标定且不再上报结果，主控只能
+    // 等 30s 超时。界面上立即把未完成的标定行收尾为"已急停"，不留悬挂状态。
+    func estop() {
+        cancelSupervision("已急停，自动重发已取消")
+        if calibrationInFlight {
+            finishCalibration(unresolvedAs: "已急停")
+            log("提示", "急停已取消进行中的标定")
+        }
+        send("{\"action\":\"estop\"}")
     }
     
     // CFG 指令封装
@@ -613,6 +657,7 @@ enum HeightMap {
         // 自动标定处理
         if st == "calibration_started" {
             resetCalibTrack()
+            startCalibWatchdog()
             alarm("系统提示", "自动标定已启动，请等待各节点完成并保存", false)
             motors = motors.map { Motor(id: $0.id, pos: $0.pos, st: "calibrating") }
             return
@@ -642,12 +687,16 @@ enum HeightMap {
             return
         }
         if st == "calibration_complete" {
+            // 主控只等在网的节点：不在网的节点行仍停在"标定中"，一并收尾。
+            finishCalibration(unresolvedAs: "未上报")
             motors = motors.map { Motor(id: $0.id, pos: $0.pos, st: "standby") }
             log("接收", "所有节点标定完成")
             alarm("标定完成", "所有节点已完成自动标定并保存", false)
             return
         }
         if st == "calibration_timeout" {
+            // 收尾面板：不然超时后节点行永远停在"标定中"，看起来标定不会结束。
+            finishCalibration(unresolvedAs: "超时")
             alarm("标定超时", (j["msg"] as? String) ?? "标定在限定时间内未完成，请检查机械限位、电源与编码器", true)
             return
         }
@@ -795,6 +844,7 @@ extension BLE: CBCentralManagerDelegate, CBPeripheralDelegate {
             self.connected = false
             self.state = "已断开"
             self.cancelSupervision()
+            if self.calibrationInFlight { self.finishCalibration(unresolvedAs: "中断") }
             self.alarm("设备断开", error?.localizedDescription ?? "BLE 链接已失效", true)
         }
     }
@@ -998,9 +1048,9 @@ struct ContentView: View {
     private func calibStatusColor(_ status: String) -> Color {
         switch status {
         case "已完成": return Theme.ok
-        case "失败": return Theme.signal
+        case "失败", "超时", "已急停", "中断": return Theme.signal
         case "标定中", "到限中": return Theme.signal
-        default: return Theme.dim
+        default: return Theme.dim // 等待 / 未上报
         }
     }
     
@@ -1155,10 +1205,7 @@ struct ContentView: View {
                     VStack(spacing: 8) {
                         HStack {
                             btnSmall("查询", Theme.ink) { ble.send("{\"action\":\"query\"}") }
-                            btnSmall("急停", Theme.signal) {
-                                ble.cancelSupervision("已急停，自动重发已取消")
-                                ble.send("{\"action\":\"estop\"}")
-                            }
+                            btnSmall("急停", Theme.signal) { ble.estop() }
                         }
                         Button("发送 CFG 配置") { ble.cfg(cfgDiff, cfgDelay, cfgPwm, cfgTimeout, cfgReport, cfgStart) }
                             .buttonStyle(.bordered)

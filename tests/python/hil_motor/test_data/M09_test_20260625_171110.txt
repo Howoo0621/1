@@ -1,0 +1,24 @@
+======================================================================
+L2-M09 Stall Detection Test Report
+Test time: 2026-06-25 17:11:14
+======================================================================
+CAN monitoring: ENABLED
+Initial angle: 50.24°
+Initial fault: 0
+Start position: 1.57°
+
+======================================================================
+Test Result
+======================================================================
+Result: NO PROTECTION TRIGGERED
+Final angle: 63.12°
+Final fault: 1
+Final PWM: 0
+
+======================================================================
+Recovery Verification (MANUAL)
+======================================================================
+Final fault: 1
+RECOVERY RESULT: [MANUAL ENTRY REQUIRED]
+
+RESULT: L2-M09 TEST FAILED
