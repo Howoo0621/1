@@ -45,6 +45,8 @@ static void motor_ctrl_enter_fault(motor_ctrl_t *ctrl, float safe_angle, uint8_t
     ctrl->is_startup_phase = false;
     ctrl->stall_counter = 0U;
     ctrl->stall_anchor_angle = safe_angle;
+    ctrl->fast_stall_counter = 0U;
+    ctrl->fast_stall_anchor = safe_angle;
     ctrl->fault_latched = true;
     ctrl->fault_reason = reason;
 }
@@ -117,6 +119,8 @@ void motor_ctrl_init(motor_ctrl_t *ctrl)
     ctrl->actual_pwm = 0;
     ctrl->stall_counter = 0U;
     ctrl->stall_anchor_angle = 0.0f;
+    ctrl->fast_stall_counter = 0U;
+    ctrl->fast_stall_anchor = 0.0f;
     ctrl->timeout_counter = 0U;
     ctrl->min_pwm = DEFAULT_MIN_PWM;
     ctrl->timeout_ms = DEFAULT_TIMEOUT_MS;
@@ -200,6 +204,8 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
     motor_ctrl_set_speed(ctrl, 0);
     ctrl->stall_counter = 0U;
     ctrl->stall_anchor_angle = current_angle;
+    ctrl->fast_stall_counter = 0U;
+    ctrl->fast_stall_anchor = current_angle;
     ctrl->timeout_counter = 0U;
     ctrl->fault_latched = false;
     ctrl->fault_reason = MOTOR_FAULT_NONE;
@@ -283,15 +289,55 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
     {
         return false;
     }
-    if (ctrl->sub_mode == SUB_MODE_SPEED)
-    {
-        return false;
-    }
+    // if (ctrl->sub_mode == SUB_MODE_SPEED)
+    // {
+    //     return false;
+    // }
 
     if (!motor_ctrl_angle_is_valid(now_angle))
     {
         motor_ctrl_enter_fault(ctrl, ctrl->last_angle, MOTOR_FAULT_SENSOR);
         return true;
+    }
+    /* ── Fast angle-freeze stall ─────────────────────────────────────
+     * Independent of motor current; runs for ALL sub-modes (POSITION / TIMED / SPEED).
+     * Only suppressed during the startup phase.
+     * Covers the degraded-dampener slippage case */
+    {
+        /* Precompute parameters */
+        angle_change = fabsf(now_angle - ctrl->last_angle);
+        pos_err = ctrl->target_angle - now_angle;
+
+        if (!ctrl->is_startup_phase && (fabsf(pos_err) > POSITION_TOLERANCE)) 
+        {
+            if (fabsf(now_angle - ctrl->fast_stall_anchor) >= FAST_STALL_PROGRESS_DEG)
+            {
+                ctrl->fast_stall_anchor = now_angle;
+                ctrl->fast_stall_counter = 0U;
+            }
+            else
+            {
+                ctrl->fast_stall_counter++;
+            }
+        }
+        else
+        {
+            ctrl->fast_stall_anchor = now_angle;
+            ctrl->fast_stall_counter = 0U;
+        }
+
+        if (ctrl->fast_stall_counter > FAST_STALL_CYCLES)
+        {
+            motor_ctrl_enter_fault(ctrl, now_angle, MOTOR_FAULT_STALL);
+            return true;
+        }
+    }
+
+    /* SPEED mode: fast freeze ran above. New angle update. */
+    if (ctrl->sub_mode == SUB_MODE_SPEED)
+    {
+        ctrl->last_angle = now_angle;
+        return false;
     }
 
     motor_ctrl_update_profile(ctrl);
@@ -299,7 +345,6 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
 
     error = ctrl->ideal_angle - now_angle;
     derivative = error - ctrl->previous_error;
-    angle_change = fabsf(now_angle - ctrl->last_angle);
 
     if (ctrl->is_startup_phase)
     {
@@ -310,7 +355,6 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
         }
     }
 
-    pos_err = ctrl->target_angle - now_angle;
 
     /* Net-progress stall bookkeeping (replaces a per-cycle speed gate). While
      * clearly off-target and past the startup ramp, the shaft must make at least

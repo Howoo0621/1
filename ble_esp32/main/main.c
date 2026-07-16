@@ -25,6 +25,8 @@
 #include "ble_message.h"
 #include "buttons.h"
 #include "lightshow.h"
+#include "mode_fsm.h"
+#include "motor_cmd.h"
 #include "ota.h"
 #include "ble_ota.h"
 
@@ -184,6 +186,23 @@ static void diagnostics_task(void *arg)
 }
 
 /**
+ * @brief Map an FSM state to the corresponding lightshow effect.
+ *
+ * @param s The FSM state.
+ * @return The light_effect_t that should be displayed for the given state.
+ */
+static light_effect_t effect_for_state(fsm_state_t s)
+{
+    switch (s) {
+        case FSM_STATE_RUNNING:  return LIGHT_EFFECT_RUNNING;
+        case FSM_STATE_FINISHED: return LIGHT_EFFECT_FINISHED;
+        case FSM_STATE_ERROR:    return LIGHT_EFFECT_ERROR;
+        case FSM_STATE_IDLE:
+        default:                 return LIGHT_EFFECT_IDLE;
+    }
+}
+
+/**
  * @brief ESP-IDF application entry function; initializes all modules and runs the main control loop.
  *
  * @param None.
@@ -216,6 +235,12 @@ void app_main(void)
         abort();
     }
     ESP_LOGI(TAG, "BLE pass-through service started, supports iOS connections");
+
+    /* mode_fsm_init() calls ble_message_send() which internally calls hal_ble_send(),
+     * so it must be called AFTER hal_ble_init() — otherwise g_ble_mutex is NULL
+     * and xSemaphoreTake asserts. */
+    mode_fsm_init();
+    motor_cmd_init();
 
     hal_delay_ms(200);
     gateway_broadcast_config();
@@ -257,15 +282,15 @@ void app_main(void)
 
         indicator_tick();
 
-        /* Poll buttons: button 1 switches strip 1's pattern, button 2 switches
-         * strip 2's pattern, and a long press of the BOOT button starts a
-         * bus-wide motor calibration. */
+        /* Poll buttons: button 1 drives the ball-return mode FSM, button 2
+         * drives the random-terrain mode FSM, and a long press of the BOOT
+         * button starts a bus-wide motor calibration. */
         uint32_t btn_events = buttons_poll();
         if (btn_events & BUTTON1_EVENT_BIT) {
-            lightshow_next_pattern(0);
+            mode_fsm_on_button(FSM_MODE_RETURN);
         }
         if (btn_events & BUTTON2_EVENT_BIT) {
-            lightshow_next_pattern(1);
+            mode_fsm_on_button(FSM_MODE_RANDOM); 
         }
         if (btn_events & BUTTON_BOOT_LONG_EVENT_BIT) {
             ESP_LOGI(TAG, "BOOT long-press: starting bus-wide calibration");
@@ -283,8 +308,13 @@ void app_main(void)
             indicator_stop_blinking();
         }
 
+        mode_fsm_tick(CONTROL_LOOP_MS);
+        motor_cmd_tick(CONTROL_LOOP_MS);
+        lightshow_set_effect(0, effect_for_state(mode_fsm_get_state(FSM_MODE_RETURN)));
+        lightshow_set_effect(1, effect_for_state(mode_fsm_get_state(FSM_MODE_RANDOM)));
         /* Advance the lighting-effect animation of both external LED strips. */
         lightshow_tick();
+
 
         /* Pointer to the current system configuration, used to read the status reporting period. */
         system_config_t *cfg = config_mgr_get();

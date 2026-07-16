@@ -529,13 +529,6 @@ enum HeightMap {
             queueFinished = false
             motorsInRound = 1
             moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
-            // 自动化"快速点两次"：旧版从机固件在静摩擦启动段约 500ms 会误判
-            // 堵转停机；约 400ms 后再发一次同目标指令，落在电机已动起来、
-            // 检测窗口被重置的时机，等效于人工验证有效的双击。同目标幂等，
-            // 对已修复的固件无副作用。
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            if Task.isCancelled { return false }
-            moveSingle(motorId: m, height: Double(superviseTargets[m] ?? 0), ts: "", limit: limit)
         }
         return false
     }
