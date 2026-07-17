@@ -32,6 +32,12 @@ static uint8_t s_debugCmdBuffer[64];
 static uint8_t s_debugCmdIndex = 0U;
 #endif
 
+#ifdef SENSOR_KTH5502
+#define SENSOR_RAW_FULL_SCALE BOARD_KTH5502_FULL_SCALE
+#else
+#define SENSOR_RAW_FULL_SCALE 16384U
+#endif
+
 static void DebugUartSendChar(char ch)
 {
     while (USART_ReadStatusFlag(USART1, USART_FLAG_TXBE) == RESET)
@@ -149,6 +155,7 @@ static void DebugUartSendCommandSummary(const CanCommandFrame_t *cmd)
     DebugUartSendLineEnd();
 }
 
+#ifndef TEST_BUILD
 static void DebugUartSendRuntimeStatus(float angle)
 {
     DebugUartSendString("RUN state=");
@@ -179,6 +186,7 @@ static void DebugUartSendRuntimeStatus(float angle)
     DebugUartSendUint(Mt6701GetErrorCount());
     DebugUartSendLineEnd();
 }
+#endif
 
 static void DebugUartInit(void)
 {
@@ -222,14 +230,14 @@ static void DebugUartProcessRx(void)
     {
         uint16_t rxData = USART_RxData(USART1);
         uint8_t ch = (uint8_t)(rxData & 0xFFU);
-        
+
         /* 换行符标志命令完成 */
         if (ch == '\r' || ch == '\n')
         {
             if (s_debugCmdIndex > 0U)
             {
                 s_debugCmdBuffer[s_debugCmdIndex] = '\0';
-                
+
                 /* 处理 reset 命令 */
                 if ((strcmp((const char*)s_debugCmdBuffer, "reset") == 0) ||
                     (strcmp((const char*)s_debugCmdBuffer, "RESET") == 0))
@@ -239,10 +247,10 @@ static void DebugUartProcessRx(void)
                     volatile uint32_t drain;
                     /* 等待 UART FIFO 发送完成 */
                     for (drain = 0U; drain < 400000U; drain++) { }
-                    
+
                     /* 写 AIRCR: VECTKEY=0x05FA (access key), SYSRESETREQ=1 (bit 2) */
                     SCB->AIRCR = 0x05FA0004U;
-                    
+
                     /* 芯片应立即复位，永不到达这里 */
                     for (;;) { }
                 }
@@ -252,7 +260,7 @@ static void DebugUartProcessRx(void)
                     DebugUartSendString((const char*)s_debugCmdBuffer);
                     DebugUartSendLineEnd();
                 }
-                
+
                 s_debugCmdIndex = 0U;
             }
             DebugUartSendLineEnd();
@@ -270,34 +278,62 @@ static void DebugUartProcessRx(void)
 typedef enum
 {
     CALIB_STATE_IDLE = 0,
+#ifdef SENSOR_KTH5502
+    CALIB_STATE_LOWER_SEARCH,
+    CALIB_STATE_ZERO_SETTLE,
+    CALIB_STATE_ZERO_SAMPLE,
+#else
     CALIB_STATE_FORWARD_SETTLE,
     CALIB_STATE_FORWARD_SEARCH,
     CALIB_STATE_REVERSE_SETTLE,
     CALIB_STATE_REVERSE_SEARCH,
+#endif
     CALIB_STATE_DONE
 } CalibrationState_t;
 
 static CalibrationState_t s_calibState = CALIB_STATE_IDLE;
+static uint8_t s_calibResult = 0U;
 static uint16_t s_calibCycleCount = 0U;
-static uint16_t s_calibStableCount = 0U;
 static uint16_t s_calibLastRaw = 0U;
+static uint16_t s_calibPrintTimer = 0U;
+
+#ifdef SENSOR_KTH5502
+static int32_t s_calibUnwrappedRaw = 0;
+static int32_t s_calibWindowAnchor = 0;
+static int32_t s_calibLastWindowMove = 0;
+static uint8_t s_calibNoProgressWindows = 0U;
+static uint8_t s_calibReadFailureCount = 0U;
+static uint16_t s_calibSampleReference = 0U;
+static int32_t s_calibSampleDeltaSum = 0;
+static uint16_t s_calibSampleCount = 0U;
+#else
+static uint16_t s_calibStableCount = 0U;
 static uint16_t s_calibForwardRawCount = 0U;
 static uint16_t s_calibReverseRawCount = 0U;
 static float s_calibForwardDeg = 0.0f;
 static float s_calibReverseDeg = 0.0f;
-static uint16_t s_calibPrintTimer = 0U;
+#endif
 
 #define CALIB_PRINT_INTERVAL_MS 200U
+#ifdef TEST_BUILD
+#define SENSOR_CSV_PERIOD_MS 50U
+#endif
 
 static const char *CalibStateToString(CalibrationState_t state)
 {
     switch (state)
     {
         case CALIB_STATE_IDLE:           return "IDLE";
+#ifdef SENSOR_KTH5502
+        case CALIB_STATE_LOWER_SEARCH:   return "LOWER_SEARCH";
+        case CALIB_STATE_ZERO_SETTLE:    return "ZERO_SETTLE";
+        case CALIB_STATE_ZERO_SAMPLE:    return "ZERO_SAMPLE";
+#else
         case CALIB_STATE_FORWARD_SETTLE: return "FWD_SETTLE";
         case CALIB_STATE_FORWARD_SEARCH: return "FWD_SEARCH";
         case CALIB_STATE_REVERSE_SETTLE: return "REV_SETTLE";
         case CALIB_STATE_REVERSE_SEARCH: return "REV_SEARCH";
+#endif
         case CALIB_STATE_DONE:           return "DONE";
         default:                         return "UNKNOWN";
     }
@@ -309,16 +345,27 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
     DebugUartSendString(CalibStateToString(s_calibState));
     DebugUartSendString(" cycle=");
     DebugUartSendUint(s_calibCycleCount);
+#ifdef SENSOR_KTH5502
+    DebugUartSendString(" quiet=");
+    DebugUartSendUint(s_calibNoProgressWindows);
+    DebugUartSendString("/");
+    DebugUartSendUint(KTH5502_CALIB_NO_PROGRESS_WINDOWS);
+    DebugUartSendString(" windowMove=");
+    DebugUartSendInt(s_calibLastWindowMove);
+#else
     DebugUartSendString(" stable=");
     DebugUartSendUint(s_calibStableCount);
     DebugUartSendString("/");
     DebugUartSendUint(CALIBRATION_STABLE_CYCLES);
+#endif
     DebugUartSendString(" raw=");
     DebugUartSendUint(rawCount);
     DebugUartSendString(" rawDeg=");
-    DebugUartSendFloatX100(((float)rawCount * 360.0f) / 16384.0f);
+    DebugUartSendFloatX100(((float)rawCount * 360.0f) /
+                           (float)SENSOR_RAW_FULL_SCALE);
     DebugUartSendString(" lastRaw=");
     DebugUartSendUint(s_calibLastRaw);
+#ifndef SENSOR_KTH5502
     DebugUartSendString(" fwdRaw=");
     DebugUartSendUint(s_calibForwardRawCount);
     DebugUartSendString(" fwdDeg=");
@@ -327,6 +374,12 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
     DebugUartSendUint(s_calibReverseRawCount);
     DebugUartSendString(" revDeg=");
     DebugUartSendFloatX100(s_calibReverseDeg);
+#else
+    DebugUartSendString(" samples=");
+    DebugUartSendUint(s_calibSampleCount);
+    DebugUartSendString("/");
+    DebugUartSendUint(KTH5502_CALIB_ZERO_SAMPLE_CYCLES);
+#endif
     DebugUartSendString(" pwm=");
     DebugUartSendInt(s_motor.actual_pwm);
     DebugUartSendLineEnd();
@@ -334,9 +387,10 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
 
 static float RawCountToDeg(uint16_t rawCount)
 {
-    return ((float)rawCount * 360.0f) / 16384.0f;
+    return ((float)rawCount * 360.0f) / (float)SENSOR_RAW_FULL_SCALE;
 }
 
+#ifndef SENSOR_KTH5502
 static float SignedRawSpanDeg(float rawFromDeg, float rawToDeg)
 {
     float delta = rawToDeg - rawFromDeg;
@@ -364,11 +418,19 @@ static void CalibrationResetRuntime(void)
     s_calibStableCount = 0U;
     s_calibLastRaw = Mt6701GetLastRawCount();
 }
+#endif
 
 static void CalibrationFail(void)
 {
     motor_ctrl_emergency_stop(&s_motor);
+    DebugUartSendString("CALIB failed state=");
+    DebugUartSendString(CalibStateToString(s_calibState));
+    DebugUartSendString(" cycle=");
+    DebugUartSendUint(s_calibCycleCount);
+    DebugUartSendLineEnd();
+    s_calibResult = 2U;
     s_calibState = CALIB_STATE_IDLE;
+    SystemStateSet(SYSTEM_STATE_STOPPED);
     CanServiceSendCalibrationResult(0U, 0.0f, 0.0f, 0.0f);
     CanServiceSendFeedback(&s_motor, CAN_CMD_CONFIG, MOTOR_STATUS_ERROR);
 }
@@ -383,21 +445,43 @@ CalibrationStart(void)
     uint16_t rawCount = 0U;
 
     motor_ctrl_emergency_stop(&s_motor);
+    s_calibResult = 0U;
+#ifdef SENSOR_KTH5502
+    s_calibReadFailureCount = 0U;
+#else
     Mt6701ClearAngleMap();
+#endif
     if (Mt6701ReadAngleRaw(&rawCount) == 0U)
     {
         CalibrationFail();
         return;
     }
 
+    s_calibLastRaw = rawCount;
+    s_calibCycleCount = 0U;
+    s_calibPrintTimer = 0U;
+#ifdef SENSOR_KTH5502
+    s_calibUnwrappedRaw = (int32_t)rawCount;
+    s_calibWindowAnchor = s_calibUnwrappedRaw;
+    s_calibLastWindowMove = 0;
+    s_calibNoProgressWindows = 0U;
+    s_calibSampleReference = 0U;
+    s_calibSampleDeltaSum = 0;
+    s_calibSampleCount = 0U;
+    s_calibState = CALIB_STATE_LOWER_SEARCH;
+    SystemStateSet(SYSTEM_STATE_RUNNING);
+    motor_ctrl_set_speed(&s_motor, -CALIBRATION_PWM);
+
+    DebugUartSendString("CALIB started direction=down pwm=");
+    DebugUartSendInt(-CALIBRATION_PWM);
+    DebugUartSendString(" raw=");
+    DebugUartSendUint(rawCount);
+#else
     s_calibForwardRawCount = rawCount;
     s_calibReverseRawCount = rawCount;
     s_calibForwardDeg = RawCountToDeg(rawCount);
     s_calibReverseDeg = s_calibForwardDeg;
-    s_calibLastRaw = rawCount;
     s_calibStableCount = 0U;
-    s_calibCycleCount = 0U;
-    s_calibPrintTimer = 0U;
     s_calibState = CALIB_STATE_FORWARD_SETTLE;
     SystemStateSet(SYSTEM_STATE_RUNNING);
     motor_ctrl_set_speed(&s_motor, CALIBRATION_PWM);
@@ -406,9 +490,24 @@ CalibrationStart(void)
     DebugUartSendUint(rawCount);
     DebugUartSendString(" rawDeg=");
     DebugUartSendFloatX100(s_calibForwardDeg);
+#endif
     DebugUartSendLineEnd();
 }
 
+#ifdef TEST_BUILD
+uint8_t CalibrationIsRunning(void)
+{
+    return ((s_calibState != CALIB_STATE_IDLE) &&
+            (s_calibState != CALIB_STATE_DONE)) ? 1U : 0U;
+}
+
+uint8_t CalibrationGetResult(void)
+{
+    return s_calibResult;
+}
+#endif
+
+#ifndef SENSOR_KTH5502
 static uint8_t CalibrationRawIsStable(uint16_t rawCount)
 {
     uint16_t diff;
@@ -438,12 +537,15 @@ static uint8_t CalibrationRawIsStable(uint16_t rawCount)
 
     return (s_calibStableCount >= CALIBRATION_STABLE_CYCLES) ? 1U : 0U;
 }
+#endif
 
 static void CalibrationUpdate(void)
 {
     uint16_t rawCount = 0U;
+#ifndef SENSOR_KTH5502
     float rawDeg;
     float spanDeg;
+#endif
 
     if (s_calibState == CALIB_STATE_IDLE)
     {
@@ -452,16 +554,36 @@ static void CalibrationUpdate(void)
 
     if (Mt6701ReadAngleRaw(&rawCount) == 0U)
     {
+#ifdef SENSOR_KTH5502
+        if (s_calibReadFailureCount < 0xFFU)
+        {
+            s_calibReadFailureCount++;
+        }
+        DebugUartSendString("CALIB sensor retry err=");
+        DebugUartSendUint(s_calibReadFailureCount);
+        DebugUartSendString("/");
+        DebugUartSendUint(SENSOR_ERROR_THRESHOLD);
+        DebugUartSendLineEnd();
+        if (s_calibReadFailureCount < SENSOR_ERROR_THRESHOLD)
+        {
+            return;
+        }
+#endif
         CalibrationFail();
         return;
     }
+#ifdef SENSOR_KTH5502
+    s_calibReadFailureCount = 0U;
+#endif
 
     s_calibCycleCount++;
+#ifndef SENSOR_KTH5502
     if (s_calibCycleCount > CALIBRATION_MAX_CYCLES)
     {
         CalibrationFail();
         return;
     }
+#endif
 
     s_calibPrintTimer += CONTROL_LOOP_MS;
     if (s_calibPrintTimer >= CALIB_PRINT_INTERVAL_MS)
@@ -472,6 +594,117 @@ static void CalibrationUpdate(void)
 
     switch (s_calibState)
     {
+#ifdef SENSOR_KTH5502
+        case CALIB_STATE_LOWER_SEARCH:
+        {
+            int16_t step = (int16_t)(rawCount - s_calibLastRaw);
+
+            s_calibUnwrappedRaw += (int32_t)step;
+            s_calibLastRaw = rawCount;
+
+            if ((s_calibCycleCount % KTH5502_CALIB_CHECK_WINDOW_CYCLES) == 0U)
+            {
+                int32_t movement = s_calibUnwrappedRaw - s_calibWindowAnchor;
+                if (movement < 0)
+                {
+                    movement = -movement;
+                }
+                s_calibLastWindowMove = movement;
+                s_calibWindowAnchor = s_calibUnwrappedRaw;
+
+                if (movement <= (int32_t)KTH5502_CALIB_NO_PROGRESS_COUNTS)
+                {
+                    if (s_calibNoProgressWindows < 0xFFU)
+                    {
+                        s_calibNoProgressWindows++;
+                    }
+                }
+                else
+                {
+                    s_calibNoProgressWindows = 0U;
+                }
+            }
+
+            if ((s_calibCycleCount >= KTH5502_CALIB_MIN_SEARCH_CYCLES) &&
+                (s_calibNoProgressWindows >= KTH5502_CALIB_NO_PROGRESS_WINDOWS))
+            {
+                motor_ctrl_set_speed(&s_motor, 0);
+                s_calibCycleCount = 0U;
+                s_calibState = CALIB_STATE_ZERO_SETTLE;
+            }
+            else if (s_calibCycleCount >= KTH5502_CALIB_MAX_SEARCH_CYCLES)
+            {
+                DebugUartSendString("CALIB timeout finding lower limit");
+                DebugUartSendLineEnd();
+                CalibrationFail();
+                return;
+            }
+            break;
+        }
+
+        case CALIB_STATE_ZERO_SETTLE:
+            s_calibLastRaw = rawCount;
+            if (s_calibCycleCount >= KTH5502_CALIB_ZERO_SETTLE_CYCLES)
+            {
+                s_calibCycleCount = 0U;
+                s_calibSampleReference = 0U;
+                s_calibSampleDeltaSum = 0;
+                s_calibSampleCount = 0U;
+                s_calibState = CALIB_STATE_ZERO_SAMPLE;
+            }
+            break;
+
+        case CALIB_STATE_ZERO_SAMPLE:
+            if (s_calibSampleCount == 0U)
+            {
+                s_calibSampleReference = rawCount;
+            }
+            s_calibSampleDeltaSum +=
+                (int32_t)(int16_t)(rawCount - s_calibSampleReference);
+            s_calibSampleCount++;
+            s_calibLastRaw = rawCount;
+
+            if (s_calibSampleCount >= KTH5502_CALIB_ZERO_SAMPLE_CYCLES)
+            {
+                calib_storage_zero_t zero;
+                int32_t averageDelta =
+                    s_calibSampleDeltaSum / (int32_t)s_calibSampleCount;
+                uint16_t zeroRaw =
+                    (uint16_t)((int32_t)s_calibSampleReference + averageDelta);
+
+                zero.zero_raw = zeroRaw;
+                zero.raw_direction = KTH5502_RAW_DIRECTION;
+                zero.reserved = 0U;
+                zero.raw_full_scale = BOARD_KTH5502_FULL_SCALE;
+
+                if (CalibStorageSaveZero(&zero) == 0U)
+                {
+                    DebugUartSendString("CALIB failed saving zero to flash");
+                    DebugUartSendLineEnd();
+                    CalibrationFail();
+                    return;
+                }
+                if (Mt6701SetZeroOffset(zeroRaw, KTH5502_RAW_DIRECTION) == 0U)
+                {
+                    CalibrationFail();
+                    return;
+                }
+
+                CanServiceSendCalibrationLimit(1U, RawCountToDeg(zeroRaw), zeroRaw);
+                CanServiceSendCalibrationResult(1U, 0.0f, 0.0f, 0.0f);
+                CanServiceSendFeedback(&s_motor, CAN_CMD_CONFIG, MOTOR_STATUS_IDLE);
+                SystemStateSet(SYSTEM_STATE_STOPPED);
+                s_calibResult = 1U;
+                s_calibState = CALIB_STATE_DONE;
+
+                DebugUartSendString("CALIB done zero_raw=");
+                DebugUartSendUint(zeroRaw);
+                DebugUartSendString(" direction=");
+                DebugUartSendInt(KTH5502_RAW_DIRECTION);
+                DebugUartSendLineEnd();
+            }
+            break;
+#else
         case CALIB_STATE_FORWARD_SETTLE:
             if (s_calibCycleCount >= CALIBRATION_SETTLE_CYCLES)
             {
@@ -534,6 +767,7 @@ static void CalibrationUpdate(void)
                 CanServiceSendCalibrationResult(1U, s_calibReverseDeg, s_calibForwardDeg, spanDeg);
                 CanServiceSendFeedback(&s_motor, CAN_CMD_CONFIG, MOTOR_STATUS_IDLE);
                 SystemStateSet(SYSTEM_STATE_STOPPED);
+                s_calibResult = 1U;
                 s_calibState = CALIB_STATE_DONE;
 
                 DebugUartSendString("CALIB done fwdDeg=");
@@ -545,6 +779,7 @@ static void CalibrationUpdate(void)
                 DebugUartSendLineEnd();
             }
             break;
+#endif
 
         case CALIB_STATE_DONE:
             s_calibState = CALIB_STATE_IDLE;
@@ -726,63 +961,59 @@ static void CheckAndReportSensorError(void)
     s_sensorErrorReported = reported ? 1U : 0U;
 }
 
+#ifndef TEST_BUILD
 static void DebugPrintMt6701Raw(void)
 {
     uint16_t rawCount = 0U;
     uint8_t ok;
-    uint8_t idle;
-    uint8_t ack;
-    uint8_t hi = 0U;
-    uint8_t lo = 0U;
-    uint8_t hiOk;
-    uint8_t loOk;
 
     ok = Mt6701ReadAngleRaw(&rawCount);
     if (ok != 0U)
     {
-        DebugUartSendString("MT6701 raw=");
+        DebugUartSendString("sensor raw=");
         DebugUartSendUint(rawCount);
         DebugUartSendString(" angle_x100=");
-        DebugUartSendUint(((uint32_t)rawCount * 36000U) / 16384U);
+        DebugUartSendUint(((uint32_t)rawCount * 36000U) /
+                          (uint32_t)SENSOR_RAW_FULL_SCALE);
         DebugUartSendString(" err=");
         DebugUartSendUint(Mt6701GetErrorCount());
         DebugUartSendLineEnd();
     }
     else
     {
-        DebugUartSendString("MT6701 read_failed last_raw=");
+        DebugUartSendString("sensor read_failed last_raw=");
         DebugUartSendUint(Mt6701GetLastRawCount());
         DebugUartSendString(" err=");
         DebugUartSendUint(Mt6701GetErrorCount());
         DebugUartSendLineEnd();
     }
 
-    // idle = Mt6701DebugIdleLines();
-    // ack = Mt6701DebugProbeAddr(BOARD_MT6701_I2C_ADDR);
-    // hiOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_H, &hi);
-    // loOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_L, &lo);
-
-    // DebugUartSendString("I2C2 diag sda=");
-    // DebugUartSendUint((idle & 0x01U) ? 1U : 0U);
-    // DebugUartSendString(" scl=");
-    // DebugUartSendUint((idle & 0x02U) ? 1U : 0U);
-    // DebugUartSendString(" addr_ack=");
-    // DebugUartSendUint(ack);
-    // DebugUartSendString(" regH_ok=");
-    // DebugUartSendUint(hiOk);
-    // DebugUartSendString(" regH=");
-    // DebugUartSendHex8(hi);
-    // DebugUartSendString(" regL_ok=");
-    // DebugUartSendUint(loOk);
-    // DebugUartSendString(" regL=");
-    // DebugUartSendHex8(lo);
-    // if ((hiOk != 0U) && (loOk != 0U))
-    // {
-    //     DebugUartSendString(" raw14=");
-    //     DebugUartSendUint((uint16_t)(((uint16_t)hi << 6) | (lo >> 2)));
-    // }
-    // DebugUartSendLineEnd();
 }
+#endif
+
+#ifdef TEST_BUILD
+static void DebugUartSendSensorCsvHeader(void)
+{
+    DebugUartSendString("raw,angle_deg,i2c_ok,err,crc,status");
+    DebugUartSendLineEnd();
+}
+
+static void DebugUartSendSensorCsv(float angle)
+{
+    DebugUartSendUint(Mt6701GetLastRawCount());
+    DebugUartSendChar(',');
+    DebugUartSendFloatX100(angle);
+    DebugUartSendChar(',');
+    DebugUartSendUint(Mt6701GetLastReadOk());
+    DebugUartSendChar(',');
+    DebugUartSendUint(Mt6701GetErrorCount());
+    DebugUartSendChar(',');
+    DebugUartSendUint(Mt6701GetLastCrcOk());
+    DebugUartSendChar(',');
+    DebugUartSendUint(Mt6701GetLastStatus());
+    DebugUartSendLineEnd();
+}
+#endif
 
 static void RunControlLoop(void)
 {
@@ -818,6 +1049,14 @@ static void RunControlLoop(void)
 
     nowAngle = motor_ctrl_get_angle();
 
+#ifdef TEST_BUILD
+    debugPrintTimer += CONTROL_LOOP_MS;
+    if (debugPrintTimer >= SENSOR_CSV_PERIOD_MS)
+    {
+        DebugUartSendSensorCsv(nowAngle);
+        debugPrintTimer = 0U;
+    }
+#else
     debugPrintTimer += CONTROL_LOOP_MS;
     if (debugPrintTimer >= 500U)
     {
@@ -825,6 +1064,7 @@ static void RunControlLoop(void)
         DebugUartSendRuntimeStatus(nowAngle);
         debugPrintTimer = 0U;
     }
+#endif
 
     if (s_calibState != CALIB_STATE_IDLE)
     {
@@ -934,11 +1174,18 @@ static void RunControlLoop(void)
  * Enable with -DMT6701_DIAG (CMake option MT6701_DIAG=ON). */
 static void Mt6701DiagLoop(void)
 {
+#ifndef VOFA_STREAM
     uint8_t idle;
     uint8_t count;
     uint8_t a;
 
-    DebugUartSendString("=== MT6701 DIAG (motor+CAN disabled) PB11=SDA PB10=SCL addr=0x06 ===");
+    DebugUartSendString("=== SENSOR DIAG (motor+CAN disabled) PB11=SDA PB10=SCL addr=");
+#ifdef SENSOR_KTH5502
+    DebugUartSendString("0x6A KTH5502");
+#else
+    DebugUartSendString("0x06 MT6701");
+#endif
+    DebugUartSendString(" ===");
     DebugUartSendLineEnd();
 
     /* One-time bus health + I2C address scan. */
@@ -968,8 +1215,9 @@ static void Mt6701DiagLoop(void)
     DebugUartSendString("  n=");
     DebugUartSendUint(count);
     DebugUartSendLineEnd();
-    DebugUartSendString("--- streaming angle via Mt6701ReadAngleRaw @ ~150ms; sweep the rotor ---");
+    DebugUartSendString("--- streaming raw angle @ ~50ms; sweep the rotor ---");
     DebugUartSendLineEnd();
+#endif
 
     /* Fast stream of the production read path so we can watch it track. */
     for (;;)
@@ -977,24 +1225,46 @@ static void Mt6701DiagLoop(void)
         uint16_t raw = 0U;
         uint8_t ok = Mt6701ReadAngleRaw(&raw);
 
+#ifdef VOFA_STREAM
+        DebugUartSendUint(raw);
+        DebugUartSendChar(',');
+        DebugUartSendFloatX100(Mt6701GetLastRawDeg());
+        DebugUartSendChar(',');
+        DebugUartSendUint(Mt6701GetLastMagnitude());
+        DebugUartSendChar(',');
+        DebugUartSendUint(ok);
+        DebugUartSendChar(',');
+        DebugUartSendUint(Mt6701GetErrorCount());
+        DebugUartSendChar(',');
+        DebugUartSendUint(Mt6701GetLastCrcOk());
+        DebugUartSendChar(',');
+        DebugUartSendUint(Mt6701GetLastStatus());
+        DebugUartSendLineEnd();
+#else
         DebugUartSendString("raw=");
         DebugUartSendUint(raw);
-        DebugUartSendString(" angle_x100=");
-        DebugUartSendUint(((uint32_t)raw * 36000U) / 16384U);
+        DebugUartSendString(" angle=");
+        DebugUartSendFloatX100(Mt6701GetLastRawDeg());
+        DebugUartSendString(" mag=");
+        DebugUartSendUint(Mt6701GetLastMagnitude());
         DebugUartSendString(" ok=");
         DebugUartSendUint(ok);
         DebugUartSendString(" err=");
         DebugUartSendUint(Mt6701GetErrorCount());
+        DebugUartSendString(" crc=");
+        DebugUartSendUint(Mt6701GetLastCrcOk());
+        DebugUartSendString(" status=");
+        DebugUartSendHex8(Mt6701GetLastStatus());
         DebugUartSendLineEnd();
+#endif
 
-        SystemTickDelayMs(150U);
+        SystemTickDelayMs(50U);
     }
 }
 #endif /* MT6701_DIAG */
 
 int main(void)
 {
-    
     uint8_t needBootCalib = 0U;
 
 #ifdef WITH_BOOTLOADER
@@ -1027,8 +1297,28 @@ int main(void)
     AdcServiceInit();
     Mt6701Init();
     {
+#ifdef SENSOR_KTH5502
+        calib_storage_zero_t zero;
+        if ((CalibStorageLoadZero(&zero) != 0U) &&
+            (zero.raw_direction == KTH5502_RAW_DIRECTION) &&
+            (zero.raw_full_scale == BOARD_KTH5502_FULL_SCALE) &&
+            (Mt6701SetZeroOffset(zero.zero_raw, zero.raw_direction) != 0U))
+        {
+            /* Valid KTH5502 native zero restored from the v2 record. */
+        }
+        else
+        {
+#ifdef TEST_BUILD
+            Mt6701ClearAngleMap();
+#else
+            needBootCalib = 1U;
+#endif
+        }
+#else
         calib_storage_map_t map;
-        if (CalibStorageLoad(&map) != 0U)
+        if ((CalibStorageLoad(&map) != 0U) &&
+            (map.mapped_min_deg == ANGLE_CALIB_MIN_DEG) &&
+            (map.mapped_max_deg == ANGLE_CALIB_MAX_DEG))
         {
             (void)Mt6701SetAngleMap(map.raw_at_min_deg, map.raw_at_max_deg,
                                     map.mapped_min_deg, map.mapped_max_deg);
@@ -1036,8 +1326,13 @@ int main(void)
         else
         {
             /* No valid stored calibration -> run a first-time limit sweep at boot. */
+#ifdef TEST_BUILD
+            Mt6701ClearAngleMap();
+#else
             needBootCalib = 1U;
+#endif
         }
+#endif
     }
     CanServiceInit();
     SystemStateInit();
@@ -1056,6 +1351,7 @@ int main(void)
 
 #ifdef TEST_BUILD
     TestShellInit(&s_motor);
+    DebugUartSendSensorCsvHeader();
 #endif
 
     if (needBootCalib != 0U)
@@ -1067,6 +1363,13 @@ int main(void)
         DebugUartSendLineEnd();
         CalibrationStart();
     }
+#ifdef TEST_BUILD
+    else if (Mt6701AngleMapIsValid() == 0U)
+    {
+        DebugUartSendString("No valid calibration, send CALIB over UART");
+        DebugUartSendLineEnd();
+    }
+#endif
 
     while (1)
     {

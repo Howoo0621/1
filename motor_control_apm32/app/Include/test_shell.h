@@ -29,6 +29,8 @@ void TestShellPoll(void);
 #include "can_service.h"
 void ProcessCanCommand(const CanCommandFrame_t *cmd);
 void CalibrationStart(void);
+uint8_t CalibrationIsRunning(void);
+uint8_t CalibrationGetResult(void);
 
 #endif /* TEST_BUILD */
 #endif /* TEST_SHELL_H */

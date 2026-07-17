@@ -8,6 +8,7 @@
  *   PING                            -> [TS] PONG
  *   HELP                            -> [TS] commands: PING|STATUS|MOVE...
  *   STATUS                          -> one K=V line, see status_print()
+ *   HALL                            -> active Hall calibration details
  *   MOVE <angle_x100>               -> dispatch CAN CONTROL frame to motor
  *   MOVE_SPEED <angle_x100> <spd>   -> as MOVE but with custom speed/PWM
  *   STOP                            -> emergency stop
@@ -24,7 +25,7 @@
  *   floating point on the wire. e.g. 4500 -> 45.00 deg.
  */
 
-//#define TEST_BUILD 
+//#define TEST_BUILD
 
 #ifdef TEST_BUILD
 
@@ -47,6 +48,12 @@
 #include <string.h>
 
 #define TS_LINE_MAX 96U
+
+#ifdef SENSOR_KTH5502
+#define TS_SENSOR_RAW_FULL_SCALE BOARD_KTH5502_FULL_SCALE
+#else
+#define TS_SENSOR_RAW_FULL_SCALE 16384U
+#endif
 
 static motor_ctrl_t *s_motor = NULL;
 static char         s_line[TS_LINE_MAX];
@@ -124,6 +131,29 @@ static void ts_put_kv_i(const char *k, int32_t v)
 {
     ts_putc(' '); ts_puts(k); ts_putc('='); ts_put_i32(v);
 }
+
+#ifndef SENSOR_KTH5502
+static uint32_t ts_raw_deg_to_count(float raw_deg)
+{
+    uint32_t raw;
+
+    while (raw_deg >= 360.0f)
+    {
+        raw_deg -= 360.0f;
+    }
+    while (raw_deg < 0.0f)
+    {
+        raw_deg += 360.0f;
+    }
+
+    raw = (uint32_t)((raw_deg * (float)TS_SENSOR_RAW_FULL_SCALE / 360.0f) + 0.5f);
+    if (raw >= (uint32_t)TS_SENSOR_RAW_FULL_SCALE)
+    {
+        raw = 0U;
+    }
+    return raw;
+}
+#endif
 
 static void ts_reply_begin(void) { ts_puts("[TS] "); }
 static void ts_reply_end(void)   { ts_puts("\r\n"); }
@@ -206,6 +236,7 @@ static void cmd_status(void)
     uint16_t raw = Mt6701GetLastRawCount();
     uint16_t ipropi_raw = AdcServiceReadIpropiRaw();
     (void)Mt6701ReadAngleDeg(&angle);
+    raw = Mt6701GetLastRawCount();
 
     ts_reply_begin();
     ts_puts("STATUS");
@@ -221,7 +252,16 @@ static void cmd_status(void)
     ts_put_kv_u("uptime_ms",   SystemStateGetUptimeMs());
     ts_put_kv_u("raw",         (uint32_t)raw);
     ts_put_kv_u("calib_ok",    Mt6701AngleMapIsValid());
+    ts_put_kv_u("calib_busy",  CalibrationIsRunning());
+    ts_put_kv_u("calib_result", CalibrationGetResult());
+    ts_put_kv_u("cal_mode",    Mt6701GetAngleMode());
+    ts_put_kv_u("zero_raw",    Mt6701GetZeroRawCount());
+    ts_put_kv_i("raw_direction", Mt6701GetRawDirection());
+    ts_put_kv_i("delta_raw",   Mt6701GetZeroDeltaCount());
     ts_put_kv_u("sensor_err",  Mt6701GetErrorCount());
+    ts_put_kv_u("i2c_ok",      Mt6701GetLastReadOk());
+    ts_put_kv_u("crc",         Mt6701GetLastCrcOk());
+    ts_put_kv_u("sensor_status", Mt6701GetLastStatus());
     /* M12 current sampling: report both the raw IPROPI ADC count and the
      * firmware's milliamp conversion so the host can compare against a
      * bench multimeter and re-derive the scaling if needed. */
@@ -235,6 +275,40 @@ static void cmd_status(void)
     ts_put_kv_i("cal_max_x100",  (int32_t)(Mt6701GetRawAtMaxDeg() * 100.0f));
     ts_put_kv_i("cal_span_x100", (int32_t)(Mt6701GetRawSpanDeg() * 100.0f));
     ts_reply_end();
+}
+
+static void cmd_hall(void)
+{
+    uint8_t calib_ok = Mt6701AngleMapIsValid();
+#ifdef SENSOR_KTH5502
+    float angle = 0.0f;
+
+    (void)Mt6701ReadAngleDeg(&angle);
+    ts_reply_begin();
+    ts_puts("HALL");
+    ts_put_kv_u("calib_ok", calib_ok);
+    ts_put_kv_u("mode", Mt6701GetAngleMode());
+    ts_put_kv_u("zero_raw", calib_ok ? Mt6701GetZeroRawCount() : 0U);
+    ts_put_kv_i("direction", calib_ok ? Mt6701GetRawDirection() : 0);
+    ts_put_kv_u("current_raw", Mt6701GetLastRawCount());
+    ts_put_kv_i("delta_raw", calib_ok ? Mt6701GetZeroDeltaCount() : 0);
+    ts_put_kv_i("angle_x100", (int32_t)(angle * 100.0f));
+    ts_reply_end();
+#else
+    float raw_at_lower_deg = Mt6701GetRawAtMinDeg();
+    float raw_at_upper_deg = Mt6701GetRawAtMaxDeg();
+
+    ts_reply_begin();
+    ts_puts("HALL");
+    ts_put_kv_u("calib_ok", calib_ok);
+    ts_put_kv_u("raw_at_lower", calib_ok ? ts_raw_deg_to_count(raw_at_lower_deg) : 0U);
+    ts_put_kv_u("raw_at_upper", calib_ok ? ts_raw_deg_to_count(raw_at_upper_deg) : 0U);
+    ts_put_kv_i("lower_raw_deg_x100", calib_ok ? (int32_t)(raw_at_lower_deg * 100.0f) : 0);
+    ts_put_kv_i("upper_raw_deg_x100", calib_ok ? (int32_t)(raw_at_upper_deg * 100.0f) : 0);
+    ts_put_kv_i("span_raw_deg_x100", calib_ok ? (int32_t)(Mt6701GetRawSpanDeg() * 100.0f) : 0);
+    ts_put_kv_u("current_raw", Mt6701GetLastRawCount());
+    ts_reply_end();
+#endif
 }
 
 static void make_command(CanCommandFrame_t *c)
@@ -258,6 +332,7 @@ static void cmd_move(char *args, int16_t default_speed)
 
     if (!ts_parse_int(&args, &angle_x100)) { ts_err("MOVE needs angle_x100"); return; }
     (void)ts_parse_int(&args, &speed);    /* optional */
+    if (Mt6701AngleMapIsValid() == 0U) { ts_err("calibration required"); return; }
 
     CanCommandFrame_t c;
     make_command(&c);
@@ -406,7 +481,7 @@ static void cmd_gpio_pulse_low(uint16_t pin, const char *name)
 static void cmd_help(void)
 {
     ts_reply_begin();
-    ts_puts("commands: PING STATUS MOVE MOVE_SPEED STOP CALIB FAULT_CLR "
+    ts_puts("commands: PING STATUS HALL MOVE MOVE_SPEED STOP CALIB FAULT_CLR "
             "CAN_QUERY CAN_ESTOP CAN_CTRL CAN_CFG ID RESET HIGHT1 HIGHT2 HIGHT3 HELP");
     ts_reply_end();
 }
@@ -425,6 +500,7 @@ static void dispatch(char *line)
     if      (strcmp(verb, "PING")       == 0) { ts_reply_begin(); ts_puts("PONG"); ts_reply_end(); }
     else if (strcmp(verb, "HELP")       == 0) { cmd_help(); }
     else if (strcmp(verb, "STATUS")     == 0) { cmd_status(); }
+    else if (strcmp(verb, "HALL")       == 0) { cmd_hall(); }
     else if (strcmp(verb, "MOVE")       == 0) { cmd_move(p, 0); }
     else if (strcmp(verb, "MOVE_SPEED") == 0) { cmd_move(p, 0); }  /* speed parsed inside */
     else if (strcmp(verb, "STOP")       == 0) { cmd_stop(); }

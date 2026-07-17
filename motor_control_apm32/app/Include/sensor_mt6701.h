@@ -3,19 +3,32 @@
 
 #include "apm32f10x.h"
 
+#define SENSOR_ANGLE_MODE_NONE 0U
+#define SENSOR_ANGLE_MODE_TWO_POINT 1U
+#define SENSOR_ANGLE_MODE_ZERO_NATIVE 2U
+
 void Mt6701Init(void);
 uint8_t Mt6701ReadAngleRaw(uint16_t *rawAngle);
 uint8_t Mt6701ReadAngleDeg(float *angleDeg);
 uint8_t Mt6701SetAngleMap(float rawAtMinDeg, float rawAtMaxDeg,
                           float mappedMinDeg, float mappedMaxDeg);
+uint8_t Mt6701SetZeroOffset(uint16_t zeroRaw, int8_t rawDirection);
 void Mt6701ClearAngleMap(void);
 uint8_t Mt6701AngleMapIsValid(void);
+uint8_t Mt6701GetAngleMode(void);
+uint16_t Mt6701GetZeroRawCount(void);
+int8_t Mt6701GetRawDirection(void);
+int32_t Mt6701GetZeroDeltaCount(void);
 float Mt6701GetRawAtMinDeg(void);
 float Mt6701GetRawAtMaxDeg(void);
 float Mt6701GetRawSpanDeg(void);
 float Mt6701GetLastRawDeg(void);
 uint8_t Mt6701GetErrorCount(void);
 uint16_t Mt6701GetLastRawCount(void);
+uint16_t Mt6701GetLastMagnitude(void);
+uint8_t Mt6701GetLastStatus(void);
+uint8_t Mt6701GetLastCrcOk(void);
+uint8_t Mt6701GetLastReadOk(void);
 
 /* ---- Bring-up diagnostics (used by the MT6701_DIAG build) ---- */
 
