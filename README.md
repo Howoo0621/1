@@ -19,8 +19,9 @@ operation, and testing. For the full architecture / protocol reference, see
 | `motor_control_apm32/bootloader/` | 16 KB CAN bootloader for firmware-over-CAN updates. |
 | `motor_control_apm32/common/` | Shared, HAL-independent OTA protocol (bootloader + host tests). |
 | `motor_control_apm32/cmake/`, `motor_control_apm32/openocd/`, `motor_control_apm32/tools/` | Host toolchain file, OpenOCD board config, and macOS build/flash/monitor helpers. |
-| `ble_esp32/` | ESP32-C3 master / gateway firmware. |
-| `docs/` | [`esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md) — the combined technical reference for **both** MCUs (architecture, memory map, CAN/BLE protocols, OTA protocol, and the bring-up / handover checklist in §26). |
+| `ble_esp32/` | ESP32-C3 master / gateway firmware — see [`ble_esp32/README.md`](ble_esp32/README.md). |
+| `hardware/` | Hardware design files for both boards: `motor-control-apm32/` (specs, v1.2 + v1.3 schematics/PCB/Gerber/BOM) and `esp32-c3-mini/` (spec, v1.0 + v1.1 — **v1.1 adds the on-board status LED and the two micro-switch buttons** used by the dual-button controller). |
+| `docs/` | [`esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md) — the combined technical reference for **both** MCUs (architecture, memory map, CAN/BLE protocols, OTA protocol, and the bring-up / handover checklist in §26); plus [`FIRMWARE_OVER_CAN.md`](docs/FIRMWARE_OVER_CAN.md) and [`HOST_REPORTING_PROTOCOL.md`](docs/HOST_REPORTING_PROTOCOL.md). |
 | `tests/` | **All tests**, grouped by kind — see [`tests/README.md`](tests/README.md). `host/` (C unit tests, no hardware), `integration/` (HIL pytest suites: `hil_motor` + `hil_master` + `hil_system`), `python/` (BLE CLI tool), `web/` (browser test apps), `ios/` (SwiftUI BLE app). |
 
 ## Hardware (APM32F103CB node)
@@ -37,6 +38,24 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
 | Node ID | auto-enumerated over CAN by daisy-chain power-on order | — (PB12–PB15 unused) |
 | Status LED | — | PB2 |
 | Debug UART1 | — | `TX`=PA9, `RX`=PA10 @ 115200 8N1 |
+
+## Hardware (ESP32-C3 gateway, BT controller v1.1)
+
+ESP32-C3-MINI-1-H4 module (RISC-V, 4 MB flash, native USB). Board v1.1
+(`hardware/esp32-c3-mini/v1.1/`) adds the on-board status LED and the two
+micro-switch buttons. GPIO11–17 are bonded to the module's internal SPI flash
+and must not be used. Pin source of truth: `ble_esp32/main/config/board_config.h`.
+
+| Function | Device | GPIO |
+|----------|--------|------|
+| CAN | SIT65HVD230 | `TX`=IO7, `RX`=IO6 (50 kbps TWAI) |
+| Button 1 (ball-return mode) | micro switch, active low | IO3 |
+| Button 2 (random-terrain mode) | micro switch, active low | IO10 |
+| BOOT button (long-press = bus-wide calibration) | strapping pin, active low | IO9 |
+| On-board status LED | WS2816C ×1, driven over SPI | IO0 |
+| LED strip 1 (button 1) | WS2812 ×9, RMT | IO4 |
+| LED strip 2 (button 2) | WS2812 ×11, RMT | IO5 |
+| Host serial | UART0 @ 115200 (via CH340, TX/RX/GND only) | — |
 
 ## Firmware features
 
@@ -59,15 +78,28 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
   (`target_id = 0`) to recalibrate every node at once. The ESP32 master issues this on
   a `CALIB` / `{"action":"calibrate"}` host command and relays the per-node
   limit/result event frames back as JSON.
-- **Protection** — encoder-angle-frozen stall + motion-timeout (primary), plus a
-  current-based overcurrent/stall backstop (IPROPI ADC). Faults latch and report over CAN.
+- **Protection** — encoder-angle-frozen stall detection (primary, current-independent,
+  all sub-modes): a fast window trips in 500 ms on < 0.1° net progress, in parallel
+  with the slower 3 s net-progress check; plus motion-timeout and a current-based
+  overcurrent/stall backstop (IPROPI ADC). Startup is excluded to avoid false trips.
+  Faults latch and report over CAN.
 - **Debug UART** — periodic status logging; an optional line-based command shell for
   HIL testing (`-DBUILD_TEST_FIRMWARE=ON`).
+- **Standalone dual-button operation (gateway)** — the two panel buttons run two
+  mutually-exclusive modes without any host: button 1 starts/stops the **ball-return**
+  step sequence, button 2 the **random-terrain** preset (`mode_fsm` + `motor_cmd` in
+  `ble_esp32/`). Each button's WS2812 strip shows the mode state (idle white / running
+  breathe / finished triple-blink / error blink; a stall or CAN fault flags the active
+  mode as ERROR, next press retries). A ~1.5 s long-press of the BOOT button starts a
+  bus-wide calibration (on-board LED blinks amber while it runs).
 - **Firmware-over-CAN updates** — a 16 KB second-stage bootloader lets the ESP32 master
   push new application images to any slave over the CAN bus (host → master UART via
   XMODEM-1K → CAN). Calibration is preserved. See the *OTA firmware update over CAN*
   runbook below; architecture and wire protocol in
   [`docs/esp32c3-apm32f103_firmware_specs.md`](docs/esp32c3-apm32f103_firmware_specs.md) §11.
+- **Gateway BLE OTA** — the ESP32-C3 itself is field-updatable over BLE from the iOS
+  app (dual OTA app partitions with rollback self-check; `OTA_START` handshake on the
+  text characteristic `0xFFE2`, stop-and-wait binary transfer on `0xFFE3`).
 
 ## Environment setup
 
@@ -135,8 +167,10 @@ idf.py set-target esp32c3        # first time only
 idf.py build
 ```
 
-Depends on `espressif/led_strip ^3.0.0` (`idf_component.yml`); uses the ESP-IDF 6.0
-default partition table (no custom `.csv` in the repo).
+Depends on `espressif/led_strip ^3.0.0` (`idf_component.yml`); uses the custom
+partition table `ble_esp32/partitions.csv` — dual 1.9 MB OTA app slots
+(`ota_0`/`ota_1`) + `otadata` + coredump — required by the gateway's BLE OTA
+with rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` in `sdkconfig.defaults`).
 
 ## Flash
 
