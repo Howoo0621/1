@@ -1,0 +1,65 @@
+# XcodeGen spec — regenerate the .xcodeproj with:  xcodegen generate
+# (brew install xcodegen). Same workflow as tests/ios.
+name: IMUAngleCalib
+options:
+  bundleIdPrefix: com.puttreal
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+targets:
+  IMUAngleCalib:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: IMU 角度标定
+        NSBluetoothAlwaysUsageDescription: 蓝牙用于连接 VeryFun BLE 电机网关，驱动电机并将霍尔传感器反馈与 IMU 基准角度配对。
+        NSBluetoothPeripheralUsageDescription: 蓝牙用于连接 VeryFun BLE 电机网关，驱动电机并将霍尔传感器反馈与 IMU 基准角度配对。
+        NSMotionUsageDescription: 设备运动传感器提供霍尔传感器标定所需的真实机械角度。
+        NSLocalNetworkUsageDescription: 本地网络用于通过 Wi‑Fi 将记录的 CSV 文件直接导出到电脑。
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.puttreal.imuanglecalib
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: 1
+        GENERATE_INFOPLIST_FILE: false
+  IMUAngleCalibTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: IMUAngleCalib
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_BUNDLE_IDENTIFIER: com.puttreal.imuanglecalib.tests
+schemes:
+  IMUAngleCalib:
+    build:
+      targets:
+        IMUAngleCalib: all
+        IMUAngleCalibTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - IMUAngleCalibTests
+    archive:
+      config: Release

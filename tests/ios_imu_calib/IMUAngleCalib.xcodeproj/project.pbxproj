@@ -1,0 +1,495 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		151572AF158D16F97E5C474D /* ExportServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3996768352ED812EFF43CD9C /* ExportServerTests.swift */; };
+		17582C67AF7C7FCE3277230B /* MotionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53BDA5A70B0FD4798B126CBD /* MotionService.swift */; };
+		2314144DCB6E8A0FF5AD744F /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE51F14B752F117121C5FCA2 /* Theme.swift */; };
+		25399DB8AFA879AA25703EB9 /* SessionRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE7D5995DA0E04533F7320C7 /* SessionRecorder.swift */; };
+		360A35C0A5BD9BD5F69CFEF1 /* RotationAxisEstimatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8125AF5A69095F8B83199E41 /* RotationAxisEstimatorTests.swift */; };
+		54B78FEEF3C8C29E8C178FB0 /* IMUAngleCalibApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78B4890C4AE29613E6917034 /* IMUAngleCalibApp.swift */; };
+		759A2A4614E2E8ECBF038EA7 /* HeightMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26648EB9FF4FFFFC9CC5433E /* HeightMap.swift */; };
+		7B697D32A473F6B6653A6121 /* ExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3515D72D93F3E3B6AA5D400 /* ExportView.swift */; };
+		7C5720A173864EB1B80D8963 /* BLEManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30D229FE6361FC593D5228BB /* BLEManager.swift */; };
+		970C0FA084616E5FFDD58B19 /* QuatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44926FAB0D4779B55D7E8BD7 /* QuatTests.swift */; };
+		B3415137C9AB97F04D32A0B9 /* ProfileNamingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 689D1CEE35307715D7C182A9 /* ProfileNamingTests.swift */; };
+		BE1692A6DC1658516ED0EC89 /* Quat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B05D0577B11770290680EC7 /* Quat.swift */; };
+		C544A181AE45D54DAAD4EDDA /* ExportServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C8E6363B8BE592E596D665C /* ExportServer.swift */; };
+		DC3F75734B66C7BA3262D945 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7E2D0F3D588FCF18FE8B9458 /* Assets.xcassets */; };
+		DF26FE78FA3BC4E789642B29 /* HeightMapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145494F2A743A8D1FC246D0E /* HeightMapTests.swift */; };
+		E3C51F17B95129688BA359EE /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F14A057FEEA13EDE2C0166 /* ContentView.swift */; };
+		E727C74EE4A47AC6BD6ED9F3 /* RotationAxisEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15BBA7934EB2D4AEF2F646F4 /* RotationAxisEstimator.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B2EE10C85E51582518DBF926 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = BF058529AF55C32A35EFFFDC /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0FD79CA460FB40553290CC7A;
+			remoteInfo = IMUAngleCalib;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		145494F2A743A8D1FC246D0E /* HeightMapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeightMapTests.swift; sourceTree = "<group>"; };
+		15BBA7934EB2D4AEF2F646F4 /* RotationAxisEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RotationAxisEstimator.swift; sourceTree = "<group>"; };
+		25CD6BB34D076C0986403575 /* IMUAngleCalibTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = IMUAngleCalibTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		26648EB9FF4FFFFC9CC5433E /* HeightMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeightMap.swift; sourceTree = "<group>"; };
+		30D229FE6361FC593D5228BB /* BLEManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEManager.swift; sourceTree = "<group>"; };
+		3996768352ED812EFF43CD9C /* ExportServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportServerTests.swift; sourceTree = "<group>"; };
+		44926FAB0D4779B55D7E8BD7 /* QuatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuatTests.swift; sourceTree = "<group>"; };
+		4B05D0577B11770290680EC7 /* Quat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Quat.swift; sourceTree = "<group>"; };
+		53BDA5A70B0FD4798B126CBD /* MotionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionService.swift; sourceTree = "<group>"; };
+		689D1CEE35307715D7C182A9 /* ProfileNamingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileNamingTests.swift; sourceTree = "<group>"; };
+		78B4890C4AE29613E6917034 /* IMUAngleCalibApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IMUAngleCalibApp.swift; sourceTree = "<group>"; };
+		7C8E6363B8BE592E596D665C /* ExportServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportServer.swift; sourceTree = "<group>"; };
+		7E2D0F3D588FCF18FE8B9458 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8125AF5A69095F8B83199E41 /* RotationAxisEstimatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RotationAxisEstimatorTests.swift; sourceTree = "<group>"; };
+		A3515D72D93F3E3B6AA5D400 /* ExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportView.swift; sourceTree = "<group>"; };
+		BFAA165E7FFC8C4B5D3FEAB6 /* IMUAngleCalib.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IMUAngleCalib.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0F14A057FEEA13EDE2C0166 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		FE51F14B752F117121C5FCA2 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		FE7D5995DA0E04533F7320C7 /* SessionRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRecorder.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		277C82E24A1603C0B02B816C = {
+			isa = PBXGroup;
+			children = (
+				680736F68FCBFA12A9835886 /* Sources */,
+				CA049C86F31F0CF94D0F0039 /* Tests */,
+				6D7CC682CFAC9D2214C1E0A0 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		29E5D0EC970E9150640846A7 /* Math */ = {
+			isa = PBXGroup;
+			children = (
+				4B05D0577B11770290680EC7 /* Quat.swift */,
+				15BBA7934EB2D4AEF2F646F4 /* RotationAxisEstimator.swift */,
+			);
+			path = Math;
+			sourceTree = "<group>";
+		};
+		48C917BECDCE6B6DB3AE4FA4 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				30D229FE6361FC593D5228BB /* BLEManager.swift */,
+				7C8E6363B8BE592E596D665C /* ExportServer.swift */,
+				26648EB9FF4FFFFC9CC5433E /* HeightMap.swift */,
+				53BDA5A70B0FD4798B126CBD /* MotionService.swift */,
+				FE7D5995DA0E04533F7320C7 /* SessionRecorder.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		680736F68FCBFA12A9835886 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				7E2D0F3D588FCF18FE8B9458 /* Assets.xcassets */,
+				78B4890C4AE29613E6917034 /* IMUAngleCalibApp.swift */,
+				FE51F14B752F117121C5FCA2 /* Theme.swift */,
+				29E5D0EC970E9150640846A7 /* Math */,
+				48C917BECDCE6B6DB3AE4FA4 /* Services */,
+				75FC6CAE0E95B5519AD82D89 /* Views */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		6D7CC682CFAC9D2214C1E0A0 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BFAA165E7FFC8C4B5D3FEAB6 /* IMUAngleCalib.app */,
+				25CD6BB34D076C0986403575 /* IMUAngleCalibTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		75FC6CAE0E95B5519AD82D89 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				C0F14A057FEEA13EDE2C0166 /* ContentView.swift */,
+				A3515D72D93F3E3B6AA5D400 /* ExportView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		CA049C86F31F0CF94D0F0039 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				3996768352ED812EFF43CD9C /* ExportServerTests.swift */,
+				145494F2A743A8D1FC246D0E /* HeightMapTests.swift */,
+				689D1CEE35307715D7C182A9 /* ProfileNamingTests.swift */,
+				44926FAB0D4779B55D7E8BD7 /* QuatTests.swift */,
+				8125AF5A69095F8B83199E41 /* RotationAxisEstimatorTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0FD79CA460FB40553290CC7A /* IMUAngleCalib */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EDE88A03F74DF329CFD7C246 /* Build configuration list for PBXNativeTarget "IMUAngleCalib" */;
+			buildPhases = (
+				79273BCA7CA71D9162DF16BE /* Sources */,
+				AF5A444AE85677D069A45071 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = IMUAngleCalib;
+			packageProductDependencies = (
+			);
+			productName = IMUAngleCalib;
+			productReference = BFAA165E7FFC8C4B5D3FEAB6 /* IMUAngleCalib.app */;
+			productType = "com.apple.product-type.application";
+		};
+		223B574BD6FDB82A0A779BC4 /* IMUAngleCalibTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AE8C19D405B3014105327CB7 /* Build configuration list for PBXNativeTarget "IMUAngleCalibTests" */;
+			buildPhases = (
+				E2C0F81EC617C1A54FB16ABF /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				55A29102899D9490C3B10EEA /* PBXTargetDependency */,
+			);
+			name = IMUAngleCalibTests;
+			packageProductDependencies = (
+			);
+			productName = IMUAngleCalibTests;
+			productReference = 25CD6BB34D076C0986403575 /* IMUAngleCalibTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BF058529AF55C32A35EFFFDC /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					0FD79CA460FB40553290CC7A = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 1A176AE0E11D4850BC5FE55D /* Build configuration list for PBXProject "IMUAngleCalib" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 277C82E24A1603C0B02B816C;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6D7CC682CFAC9D2214C1E0A0 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0FD79CA460FB40553290CC7A /* IMUAngleCalib */,
+				223B574BD6FDB82A0A779BC4 /* IMUAngleCalibTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AF5A444AE85677D069A45071 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DC3F75734B66C7BA3262D945 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		79273BCA7CA71D9162DF16BE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7C5720A173864EB1B80D8963 /* BLEManager.swift in Sources */,
+				E3C51F17B95129688BA359EE /* ContentView.swift in Sources */,
+				C544A181AE45D54DAAD4EDDA /* ExportServer.swift in Sources */,
+				7B697D32A473F6B6653A6121 /* ExportView.swift in Sources */,
+				759A2A4614E2E8ECBF038EA7 /* HeightMap.swift in Sources */,
+				54B78FEEF3C8C29E8C178FB0 /* IMUAngleCalibApp.swift in Sources */,
+				17582C67AF7C7FCE3277230B /* MotionService.swift in Sources */,
+				BE1692A6DC1658516ED0EC89 /* Quat.swift in Sources */,
+				E727C74EE4A47AC6BD6ED9F3 /* RotationAxisEstimator.swift in Sources */,
+				25399DB8AFA879AA25703EB9 /* SessionRecorder.swift in Sources */,
+				2314144DCB6E8A0FF5AD744F /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E2C0F81EC617C1A54FB16ABF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				151572AF158D16F97E5C474D /* ExportServerTests.swift in Sources */,
+				DF26FE78FA3BC4E789642B29 /* HeightMapTests.swift in Sources */,
+				B3415137C9AB97F04D32A0B9 /* ProfileNamingTests.swift in Sources */,
+				970C0FA084616E5FFDD58B19 /* QuatTests.swift in Sources */,
+				360A35C0A5BD9BD5F69CFEF1 /* RotationAxisEstimatorTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		55A29102899D9490C3B10EEA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0FD79CA460FB40553290CC7A /* IMUAngleCalib */;
+			targetProxy = B2EE10C85E51582518DBF926 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		74483BFB54A568C6941A876C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Q6GLGZZF8N;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.puttreal.imuanglecalib;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		81BD510CC544694ED6A90D5E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		84155256393D4BBFDAB1AFF9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Q6GLGZZF8N;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.puttreal.imuanglecalib;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		8A802596036BC93B47BB4E26 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.puttreal.imuanglecalib.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/IMUAngleCalib.app/IMUAngleCalib";
+			};
+			name = Debug;
+		};
+		95D1C6792FB5B40632C13006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.puttreal.imuanglecalib.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/IMUAngleCalib.app/IMUAngleCalib";
+			};
+			name = Release;
+		};
+		B40FD072D0E85D9486D90A0B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1A176AE0E11D4850BC5FE55D /* Build configuration list for PBXProject "IMUAngleCalib" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B40FD072D0E85D9486D90A0B /* Debug */,
+				81BD510CC544694ED6A90D5E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AE8C19D405B3014105327CB7 /* Build configuration list for PBXNativeTarget "IMUAngleCalibTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8A802596036BC93B47BB4E26 /* Debug */,
+				95D1C6792FB5B40632C13006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EDE88A03F74DF329CFD7C246 /* Build configuration list for PBXNativeTarget "IMUAngleCalib" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				74483BFB54A568C6941A876C /* Debug */,
+				84155256393D4BBFDAB1AFF9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = BF058529AF55C32A35EFFFDC /* Project object */;
+}
