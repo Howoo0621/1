@@ -2,8 +2,10 @@
 
 Native SwiftUI control app for the `VeryFun BLE` motor gateway: scan/connect,
 query, motion by **real mechanical angle** (the post-calibration operating
-range 1.5°–71.5° × 6 motors), CFG, calibration panel, e-stop, memory slots and
-loop testing. Styled after the puttreal-market-intel design system.
+range 1.5°–71.5° × 6 motors), per-motor **incremental** moves (enter a signed
+delta angle; motors left at 0 get no command), CFG, calibration panel, e-stop,
+memory slots and loop testing (both memory-slot and incremental cycling). Styled
+after the puttreal-market-intel design system.
 
 Motion is commanded in degrees and converted to the gateway's 0–254 wire
 "height" with the firmware's exact sine map (`ble_esp32/main/app/height_map.c`)

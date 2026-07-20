@@ -353,6 +353,18 @@ enum HeightMap {
         if send(cmd) { trackMotorCommand() }
     }
 
+    /// 增量/部分下发：只驱动 targets 中列出的电机（键为节点号 1~6，值为目标
+    /// 高度 0~254），其余电机字段置 -1 保持不动。用于增量控制——填 0 的电机
+    /// 不进入 targets，因此不会收到任何指令。ts 为空时自动生成时间戳。
+    func moveTargets(_ targets: [Int: Int], ts: String, limit: String) {
+        let timestamp = ts.isEmpty ? String(Int(Date().timeIntervalSince1970 * 1000)) : ts
+        var parts = [timestamp]
+        for i in 1...6 { parts.append(String(targets[i] ?? -1)) }
+        var cmd = parts.joined(separator: ",")
+        if !limit.isEmpty { cmd += "," + limit }
+        if send(cmd) { trackMotorCommand() }
+    }
+
     // MARK: - 下发监督：确保每个电机都收到指令并到位，未到位自动重发
     /// 到位容差（高度 0~254）。从机到位死区 0.3° ≈ 1~2 个高度单位，
     /// 加上角度→高度换算的舍入，8 已足够宽松且仍有意义（约 3% 行程）。
@@ -479,6 +491,45 @@ enum HeightMap {
         cancelSupervision()
         dispatchStatus = "已单发节点 0\(motorId) 指令"
         moveSingle(motorId: motorId, height: height, ts: "", limit: limit)
+    }
+
+    /// 节点最近一次状态上报换算出的真实机械角度（度），从未上报则为 nil。
+    /// 增量控制以此为基准：新目标 = 当前角度 + 增量。
+    func currentAngle(motorId: Int) -> Double? {
+        guard let h = lastHeights[motorId] else { return nil }
+        return HeightMap.toAngle(h)
+    }
+
+    /// 增量下发并监督到位：只驱动 targets 中的电机（其余保持不动），未到位
+    /// 自动重发。targets 为空（所有电机增量均为 0）时不下发。
+    func dispatchTargets(_ targets: [Int: Int], limit: String) {
+        guard connected else { alarm("未连接", "请先连接设备", true); return }
+        guard !targets.isEmpty else { return }
+        startSupervisedTargets(targets, limit: limit)
+    }
+
+    /// 下发增量并等待到位，返回是否全部到位。供增量循环测试串行调用。
+    func dispatchTargetsAndWait(_ targets: [Int: Int], limit: String) async -> Bool {
+        guard connected else { alarm("未连接", "请先连接设备", true); return false }
+        guard !targets.isEmpty else { return true }
+        return await startSupervisedTargets(targets, limit: limit).value
+    }
+
+    /// 与 startSupervisedDispatch 相同，但只监督 targets 里列出的电机。
+    @discardableResult
+    private func startSupervisedTargets(_ targets: [Int: Int], limit: String) -> Task<Bool, Never> {
+        superviseTask?.cancel()
+        superviseTargets = targets
+        superviseAttempts = [:]
+        queueStarted = false
+        queueFinished = false
+        dispatchStatus = "已下发增量，等待电机到位…"
+        moveTargets(targets, ts: "", limit: limit)
+        let task = Task { [weak self] in
+            await self?.superviseDispatch(limit: limit) ?? false
+        }
+        superviseTask = task
+        return task
     }
 
     func cancelSupervision(_ reason: String = "") {
@@ -956,6 +1007,8 @@ struct ContentView: View {
     
     // 控制参数：以真实机械角度（度）下发，发送时再换算为协议高度 0~254
     @State private var angles = Array(repeating: HeightMap.toAngle(127), count: 6)
+    // 增量控制：每个电机的增量角度（度，字符串以便输入正/负/空）；0 表示本次不下发
+    @State private var increments = Array(repeating: "0", count: 6)
     // 动态限幅：相邻电机最大高度差（协议高度 0~254；默认 20 与从机一致）
     @State private var lim = 20.0
     @State private var cfgDiff = "20.0"
@@ -1344,6 +1397,9 @@ struct ContentView: View {
                         }
                     }
 
+                    Divider().padding(.vertical, 5)
+                    incrementSection
+
                     memorySection
                     loopSection
 
@@ -1382,6 +1438,60 @@ struct ContentView: View {
                 RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous)
                     .stroke(Theme.line, lineWidth: 1)
             )
+    }
+
+    private var incrementSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            microLabel("增量控制")
+
+            Text("为每个电机输入增量角度（度，可正可负）；填 0 的电机本次不下发任何指令。基准取该节点最新上报角度（尚无上报时用上方滑块角度），目标 = 基准 + 增量。")
+                .font(.caption2)
+                .foregroundColor(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            ForEach(0..<6) { i in
+                IncrementRow(index: i,
+                             text: $increments[i],
+                             base: ble.currentAngle(motorId: i + 1) ?? angles[i]) {
+                    sendSingleIncrement(motorIndex: i)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button("全部归零") { increments = Array(repeating: "0", count: 6) }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle(radius: Theme.rControl))
+                    .tint(Theme.mut)
+
+                Button("下发增量") {
+                    let targets = incrementTargets()
+                    guard !targets.isEmpty else {
+                        ble.alarm("无增量", "请为至少一个电机输入非 0 的增量角度", true)
+                        return
+                    }
+                    ble.dispatchTargets(targets, limit: limCmd)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: Theme.rControl))
+                .frame(maxWidth: .infinity)
+                .tint(Theme.ink)
+            }
+
+            Text("增量循环：以循环开始时各电机角度为起点，每轮先按增量前进到位并停留，再返回起点并停留；复用下方“循环次数 / 槽间睡眠”，用下方“暂停 / 停止”控制。")
+                .font(.caption2)
+                .foregroundColor(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(loopRunning ? "循环运行中…" : "增量循环测试") {
+                Task { await runIncrementLoop() }
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .frame(maxWidth: .infinity)
+            .tint(Theme.signal)
+            .disabled(loopRunning)
+        }
+        .padding(.top, 8)
     }
 
     private var memorySection: some View {
@@ -1784,6 +1894,106 @@ struct ContentView: View {
         return (cycles, sleepMs)
     }
 
+    // MARK: - 增量控制
+
+    /// 解析某电机的增量输入（度）；空/非法/为 0 均返回 0。
+    private func increment(at index: Int) -> Double {
+        Double(increments[index].trimmingCharacters(in: .whitespaces)) ?? 0
+    }
+
+    /// 当前有非 0 增量的电机及其增量：(节点号 1~6, 增量度数)。
+    private func activeIncrements() -> [(motor: Int, inc: Double)] {
+        (0..<6).compactMap { i in
+            let inc = increment(at: i)
+            return inc == 0 ? nil : (i + 1, inc)
+        }
+    }
+
+    /// 由当前增量与各电机基准角度算出一次性下发的目标高度字典（键为节点号）。
+    private func incrementTargets() -> [Int: Int] {
+        var targets: [Int: Int] = [:]
+        for (motor, inc) in activeIncrements() {
+            let base = ble.currentAngle(motorId: motor) ?? angles[motor - 1]
+            targets[motor] = HeightMap.fromAngle(base + inc) // fromAngle 内部已做角度限幅
+        }
+        return targets
+    }
+
+    /// 单发某电机的增量指令（其余电机不动）。
+    private func sendSingleIncrement(motorIndex i: Int) {
+        let inc = increment(at: i)
+        guard inc != 0 else {
+            ble.alarm("增量为 0", "节点 0\(i + 1) 增量为 0，未下发", true)
+            return
+        }
+        let base = ble.currentAngle(motorId: i + 1) ?? angles[i]
+        ble.dispatchTargets([i + 1: HeightMap.fromAngle(base + inc)], limit: limCmd)
+    }
+
+    private func fmtInc(_ v: Double) -> String {
+        (v > 0 ? "+" : "") + String(format: "%.1f°", v)
+    }
+
+    /// 增量循环测试：以循环开始时各活动电机的角度为起点，每轮「前进(基准+增量)
+    /// → 停留 → 返回起点 → 停留」，共 loopCycles 轮。复用记忆槽循环的运行/
+    /// 暂停/停止状态与「循环次数 / 槽间睡眠」滑块。
+    private func runIncrementLoop() async {
+        guard let params = validatedLoopParams() else { return }
+        let active = activeIncrements()
+        guard !active.isEmpty else {
+            ble.alarm("无增量", "请为至少一个电机输入非 0 的增量角度", true)
+            return
+        }
+
+        // 以循环开始时各电机的角度为基准（优先上报角度，无上报则用滑块角度）。
+        var base: [Int: Double] = [:]
+        for (motor, _) in active {
+            base[motor] = ble.currentAngle(motorId: motor) ?? angles[motor - 1]
+        }
+        let forward = Dictionary(uniqueKeysWithValues:
+            active.map { ($0.motor, HeightMap.fromAngle((base[$0.motor] ?? 0) + $0.inc)) })
+        let home = Dictionary(uniqueKeysWithValues:
+            active.map { ($0.motor, HeightMap.fromAngle(base[$0.motor] ?? 0)) })
+
+        loopRunning = true
+        loopPaused = false
+        loopShouldStop = false
+        let idList = active.map { "0\($0.motor)(\(fmtInc($0.inc)))" }.joined(separator: ", ")
+        ble.log("提示", "启动增量循环测试：共 \(params.cycles) 轮，电机 \(idList)，每步停留 \(params.sleepMs)ms")
+        defer { finishLoop(defaultStatus: loopShouldStop ? "增量循环测试已停止" : "增量循环测试完成") }
+
+        for cycle in 1...params.cycles {
+            if loopShouldStop { break }
+
+            // 1) 前进：基准 + 增量，等待到位。
+            await waitIfPaused()
+            if loopShouldStop { break }
+            loopStatus = "增量 [\(cycle)/\(params.cycles)] · 前进到位…"
+            if !(await ble.dispatchTargetsAndWait(forward, limit: limCmd)) {
+                ble.log("警告", "增量前进未全部到位，继续后续流程")
+            }
+            if loopShouldStop || !ble.connected { break }
+            if params.sleepMs > 0 {
+                loopStatus = "增量 [\(cycle)/\(params.cycles)] · 前进后停留…"
+                await interruptibleSleep(milliseconds: params.sleepMs)
+            }
+
+            // 2) 返回起点，等待到位。
+            if loopShouldStop { break }
+            await waitIfPaused()
+            if loopShouldStop { break }
+            loopStatus = "增量 [\(cycle)/\(params.cycles)] · 返回起点…"
+            if !(await ble.dispatchTargetsAndWait(home, limit: limCmd)) {
+                ble.log("警告", "增量返回未全部到位，继续后续流程")
+            }
+            if loopShouldStop || !ble.connected { break }
+            if params.sleepMs > 0 {
+                loopStatus = "增量 [\(cycle)/\(params.cycles)] · 返回后停留…"
+                await interruptibleSleep(milliseconds: params.sleepMs)
+            }
+        }
+    }
+
     private func runMemoryLoop() async {
         guard let params = validatedLoopParams() else { return }
         // 按勾选先后顺序依次执行；未勾选任何槽时默认全部已存槽位（槽号 1→6）。
@@ -1893,6 +2103,64 @@ struct MotorSliderRow: View {
                     .buttonBorderShape(.capsule)
                     .controlSize(.mini)
                     .tint(Theme.signal)
+            }
+        }
+    }
+}
+
+// MARK: - 单电机增量输入行 (isolated so typing doesn't re-render unrelated panels)
+struct IncrementRow: View {
+    let index: Int
+    @Binding var text: String
+    /// 该电机的基准角度（度）：目标 = 基准 + 增量，用于实时预览。
+    let base: Double
+    var onSend: (() -> Void)? = nil
+
+    private var increment: Double { Double(text.trimmingCharacters(in: .whitespaces)) ?? 0 }
+
+    private var preview: String {
+        guard increment != 0 else { return "增量 0 · 不下发" }
+        let target = HeightMap.clampAngle(base + increment)
+        return "\(HeightMap.displayAngle(base)) → \(HeightMap.displayAngle(target))"
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("ID \(index + 1)")
+                .font(.caption).foregroundColor(Theme.ink)
+                .frame(width: 34, alignment: .leading)
+
+            TextField("0", text: $text)
+                .textFieldStyle(.plain)
+                .keyboardType(.numbersAndPunctuation)
+                .multilineTextAlignment(.trailing)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundColor(Theme.ink)
+                .frame(width: 54)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.rControl, style: .continuous)
+                        .stroke(Theme.line, lineWidth: 1)
+                )
+            Text("°").font(.caption).foregroundColor(Theme.mut)
+
+            Text(preview)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(increment == 0 ? Theme.dim : Theme.mut)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+            if let onSend {
+                // 单发增量：只驱动本行电机，其余保持不动
+                Button("单发", action: onSend)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.mini)
+                    .tint(Theme.signal)
+                    .disabled(increment == 0)
             }
         }
     }
