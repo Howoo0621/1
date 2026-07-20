@@ -1,8 +1,9 @@
 # PuttReal Motor Controller Firmware
 
 Firmware for a single-channel brushed-DC worm-gear motor controller node that
-runs closed-loop position control from an **MT6701 absolute magnetic encoder**
-and talks to a host / peer nodes over **CAN**.
+runs closed-loop position control from an **absolute magnetic angle sensor**
+(MT6701 or Conntek KTH5502 — selectable at build time, see [*Angle sensor
+adapter*](#angle-sensor-adapter)) and talks to a host / peer nodes over **CAN**.
 
 The production target is the **APM32F103CBT6** board (`motor_control_apm32/`);
 the **ESP32-C3** acts as the BLE master / gateway (`ble_esp32/`).
@@ -32,8 +33,8 @@ Cortex-M3 @ 72 MHz, 128 KB flash / 20 KB RAM. See the hardware spec
 | Function | Device | MCU pins |
 |----------|--------|----------|
 | Motor driver (PH/EN) | DRV8876 | `EN`=PB1 (TIM3_CH4 PWM, 5 kHz), `PH`=PB0, `nSLEEP`=PA7, `nFAULT`=PA6 |
-| Current sense | DRV8876 IPROPI → R8 | PA0 / ADC1_IN0 |
-| Angle feedback | MT6701 (I²C, software bit-bang) | `SDA`=PB10, `SCL`=PB11 |
+| Current sense | DRV8876 IPROPI → R8 (2.2 kΩ), R7 (33 Ω) filter | PA3 / ADC1_IN3 |
+| Angle feedback | MT6701 or KTH5502 (hardware I²C2, selectable — see [*Angle sensor adapter*](#angle-sensor-adapter)) | `SCL`=PB10, `SDA`=PB11 |
 | CAN | SIT65HVD230 | `RX`=PA11, `TX`=PA12 |
 | Node ID | auto-enumerated over CAN by daisy-chain power-on order | — (PB12–PB15 unused) |
 | Status LED | — | PB2 |
@@ -59,9 +60,12 @@ and must not be used. Pin source of truth: `ble_esp32/main/config/board_config.h
 
 ## Firmware features
 
-- **Closed-loop position control** — PD controller + trapezoidal velocity profile
-  with velocity feed-forward, using the MT6701 absolute angle. Sub-modes: speed
-  (open-loop PWM), position, and time-constrained position.
+- **Closed-loop position control** — smooth PI controller (proportional + clamped
+  integral, no trajectory profile and no startup kick/ramp) that drives to the
+  target in one continuous motion, using the absolute angle from the selected
+  sensor. The integral term is bounded by `min_pwm` (the static-friction estimate)
+  for anti-windup. Sub-modes: speed (open-loop PWM), position, and time-constrained
+  position.
 - **CAN protocol @ 50 kbps** — query / control / config / e-stop command frames
   plus status feedback and calibration-event frames. (50 kbps matches the network —
   see *Notes*.)
@@ -100,6 +104,37 @@ and must not be used. Pin source of truth: `ble_esp32/main/config/board_config.h
 - **Gateway BLE OTA** — the ESP32-C3 itself is field-updatable over BLE from the iOS
   app (dual OTA app partitions with rollback self-check; `OTA_START` handshake on the
   text characteristic `0xFFE2`, stop-and-wait binary transfer on `0xFFE3`).
+
+## Angle sensor adapter
+
+The angle sensor sits behind a small adapter so the board can use different
+encoders **without changing the control or calibration code**. Select the fitted
+part with one line in `motor_control_apm32/app/Include/board_config.h`:
+
+```c
+#define ANGLE_SENSOR  ANGLE_SENSOR_KTH5502   /* or ANGLE_SENSOR_MT6701 */
+```
+
+| Layer | File | Responsibility |
+|-------|------|----------------|
+| Interface | `Include/angle_sensor.h` | API the firmware calls (`AngleSensorReadDeg`, calibration map, error count) |
+| Core | `Source/angle_sensor.c` | Sensor-**independent**: raw→calibrated mapping, travel range, read-error counting |
+| Backend contract | `Include/angle_sensor_backend.h` | The 5 functions a backend implements (init, read raw count, counts/rev, diagnostics) |
+| Backend | `Source/sensor_mt6701.c` | **MT6701** — 14-bit angle via I²C register reads (addr `0x06`) |
+| Backend | `Source/sensor_kth5502.c` | **KTH5502** — 16-bit angle via the command protocol (addr `0x6A`) |
+
+Only the selected backend compiles (each is wrapped in `#if ANGLE_SENSOR == …`, so
+the others emit no symbols). To add a sensor, drop a new `sensor_<part>.c`
+implementing `angle_sensor_backend.h` and give it an `ANGLE_SENSOR_*` id.
+
+**KTH5502 notes.** Fixed I²C address `0x6A` (standard-line model). It needs
+**MODE (pin 2) high** and **SENB (pin 8) tied to VDD** for I²C mode — a floating
+SENB lets motor-PWM noise deselect the chip. Because a warm (AIRCR/OTA) reset does
+not power-cycle the sensor, init sends **EX (exit) before CM (continuous-measure)**
+so it never re-enters CM illegally and wedges the bus, and runs a bit-banged I²C
+bus-recovery first. Its jitter under motor PWM is larger than the MT6701's, so
+calibration uses **net-progress** end-stop detection and
+`CALIBRATION_RAW_STABLE_THRESHOLD` scales with sensor resolution.
 
 ## Environment setup
 
@@ -292,7 +327,7 @@ done
 Afterwards, scroll back and confirm one `"ota":"done"` per node; re-flash any node
 that printed `"ota":"error"` or never reached `done` (it stays in the bootloader and
 keeps answering `PING`, so a retry recovers it — no SWD needed). The 1 KB calibration
-page (`0x0801FC00`) is never erased, so MT6701 calibration survives a re-flash.
+page (`0x0801FC00`) is never erased, so the encoder calibration survives a re-flash.
 
 ### Risk notes
 
@@ -338,6 +373,62 @@ Markers: `smoke`, `can`, `motion`, `trapezoid`, `calib`, `current`, `stall`,
 `hil_motor` (slave) and `hil_master` (master) single-board suites are collected by a
 bare `pytest`; the dual-board `hil_system` suite (L3 integration + L4 acceptance)
 must be run explicitly with `pytest hil_system`.
+
+### Manual bench testing (UART command shell)
+
+The test firmware (`-DBUILD_TEST_FIRMWARE=ON`) adds a line-based command shell on
+UART1 (PA9/PA10 @ **115200 8N1**) that drives the node directly — no CAN bus or
+gateway needed. This is the quickest way to bring up a board on the bench (verify
+the sensor, calibrate, and exercise the PI position loop by hand). For a bench
+board driven over SWD, build it **standalone** so it runs without the bootloader:
+
+```bash
+cmake -S motor_control_apm32/app -B motor_control_apm32/app/build-test -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$(pwd)/motor_control_apm32/cmake/arm-none-eabi.cmake" \
+      -DBUILD_TEST_FIRMWARE=ON -DWITH_BOOTLOADER=OFF
+cmake --build motor_control_apm32/app/build-test
+BUILD_DIR=app/build-test ./motor_control_apm32/tools/probe_and_flash.command
+```
+
+Talk to it with any serial terminal (`screen /dev/cu.wchusbserial* 115200`, or
+`python -m serial.tools.miniterm … 115200`). The wire protocol is ASCII lines
+terminated by `\n` (CR ignored); every reply is prefixed `[TS] `.
+
+| Command | Action |
+|---------|--------|
+| `PING` | health check → `[TS] PONG` |
+| `STATUS` | one-line key=value dump (see fields below) |
+| `MOVE <angle_x100>` | position command to `angle_x100/100` degrees (e.g. `MOVE 3000` → 30.00°) |
+| `MOVE_SPEED <angle_x100> <pwm>` | as `MOVE` with a custom speed/PWM limit |
+| `STOP` / `CAN_ESTOP` | emergency-stop the motor |
+| `CALIB` | run the end-stop calibration sweep |
+| `FAULT_CLR` | clear a latched fault |
+| `CAN_QUERY` | dispatch a QUERY frame |
+| `CAN_CTRL <angle_x100> <value>` | simulate a raw CAN control frame |
+| `CAN_CFG <ext_hex> <pwm> <to_s> <rep_s>` | simulate a CONFIG frame (e.g. set `min_pwm`) |
+| `ID` | show the assigned node id |
+| `RESET` | software reset (AIRCR) |
+| `HELP` | list commands |
+
+Key `STATUS` fields: `angle_x100` (calibrated angle ×100), `raw` (raw sensor
+degrees), `calib_ok` (1 = calibration valid), `sensor_err` (encoder read-error
+count — **0 = healthy**), `pwm`/`current_ma` (motor drive), `fault`/`stall`/
+`over`/`timeout` (protection flags).
+
+Typical bring-up flow:
+
+```
+PING                     # -> [TS] PONG
+STATUS                   # confirm sensor_err=0 and a live, changing raw angle
+CALIB                    # sweeps to both stops; poll STATUS until calib_ok=1
+MOVE 0                   # drive to the low end
+MOVE 7000                # drive to ~70° — watch angle_x100 track smoothly
+STATUS                   # confirm status=ARRIVED, no fault
+```
+
+> The shell dispatches motion through the same `ProcessCanCommand` path as a real
+> CAN frame, so it exercises the production control/calibration/protection code —
+> only the transport differs.
 
 Host-side C unit tests (no hardware, CI-safe): `tests/host/ble` (BLE/enum/lightshow/
 OTA-bridge logic) and `tests/host/motor` (OTA protocol, sensor-error, stall-recovery).

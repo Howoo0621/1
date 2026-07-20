@@ -7,14 +7,13 @@
 
 typedef struct
 {
-    float kp;
-    float kd;
-    float previous_error;
+    float kp;               /* proportional gain */
+    float ki;               /* integral gain */
+    float integral;         /* accumulated integral of the position error (deg·s) */
 
     uint8_t sub_mode;
     uint8_t status_code;
     float target_angle;
-    float ideal_angle;
     int16_t set_speed;
     int16_t actual_pwm;
 
@@ -23,15 +22,12 @@ typedef struct
     uint16_t fast_stall_counter;       /* fast-freeze counter (cycles) */
     float    fast_stall_anchor;        /* fast-freeze anchor angle (deg) */
     uint32_t timeout_counter;
-    int min_pwm;
+    int min_pwm;                       /* static-friction estimate; bounds the integral term (anti-windup) */
     int timeout_ms;
 
-    uint16_t startup_counter;
-    uint16_t kick_counter;
+    uint16_t startup_counter;          /* stall-detection grace timer only (does not shape PWM) */
     bool is_startup_phase;
     float last_angle;
-    float profile_angle;
-    float profile_velocity;
     bool fault_latched;
     uint8_t fault_reason;
 

@@ -63,8 +63,9 @@ void hal_strip_init(void)
     mock_strip_reset();
 }
 
-uint16_t hal_strip_led_count(void)
+uint16_t hal_strip_led_count(uint8_t strip)
 {
+    (void)strip;
     return MOCK_STRIP_LEDS;
 }
 

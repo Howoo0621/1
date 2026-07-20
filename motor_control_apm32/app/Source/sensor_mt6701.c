@@ -1,223 +1,30 @@
-#include "sensor_mt6701.h"
-#include "sensor_error.h"
+/*
+ * sensor_mt6701.c — MT6701 backend for the angle-sensor adapter.
+ *
+ * MT6701 absolute magnetic encoder over hardware I2C2: 14-bit angle read from
+ * registers ANGLE_H (0x03) / ANGLE_L (0x04). Selected when
+ * ANGLE_SENSOR == ANGLE_SENSOR_MT6701 (board_config.h). Implements only the
+ * backend contract in angle_sensor_backend.h; the raw->calibrated mapping lives
+ * in the sensor-independent layer (angle_sensor.c).
+ */
 #include "board_config.h"
-#include "app_config.h"
+
+#if ANGLE_SENSOR == ANGLE_SENSOR_MT6701
+
+#include "angle_sensor_backend.h"
 #include "apm32f10x_gpio.h"
 #include "apm32f10x_i2c.h"
 #include "apm32f10x_rcm.h"
-#include <math.h>
+#include <stddef.h>
+
+#define MT6701_ANGLE_H         0x03U
+#define MT6701_ANGLE_L         0x04U
+#define MT6701_I2C_ADDR_WRITE  ((uint8_t)(MT6701_I2C_ADDR << 1U))
+#define MT6701_I2C_ADDR_READ   ((uint8_t)((MT6701_I2C_ADDR << 1U) | 0x01U))
+#define MT6701_I2C_TIMEOUT     10000U
+#define MT6701_COUNTS_PER_REV  16384.0f   /* 14-bit */
 
 static uint8_t s_initDone = 0U;
-static uint8_t s_errorCount = 0U;
-static uint16_t s_lastRawCount = 0U;
-static uint8_t s_angleMapValid = 0U;
-static float s_rawAtMinDeg = 0.0f;
-static float s_rawAtMaxDeg = 0.0f;
-static float s_mappedMinDeg = 0.0f;
-static float s_mappedMaxDeg = 0.0f;
-static float s_rawSpanDeg = 1.0f;
-
-static float Mt6701WrapDeg(float angleDeg)
-{
-    while (angleDeg >= 360.0f)
-    {
-        angleDeg -= 360.0f;
-    }
-    while (angleDeg < 0.0f)
-    {
-        angleDeg += 360.0f;
-    }
-    return angleDeg;
-}
-static float Mt6701SignedAngleDelta(float fromDeg, float toDeg)
-{
-    float delta = Mt6701WrapDeg(toDeg) - Mt6701WrapDeg(fromDeg);
-    while (delta > 180.0f)
-    {
-        delta -= 360.0f;
-    }
-    while (delta < -180.0f)
-    {
-        delta += 360.0f;
-    }
-    return delta;
-}
-static float Mt6701MapRawDeg(float rawDeg)
-{
-    float delta;
-    float ratio;
-    if (s_angleMapValid == 0U)
-    {
-        return rawDeg;
-    }
-    if (s_rawSpanDeg >= 0.0f)
-    {
-        delta = Mt6701WrapDeg(rawDeg) - Mt6701WrapDeg(s_rawAtMinDeg);
-        if (delta < 0.0f)
-        {
-            delta += 360.0f;
-        }
-    }
-    else
-    {
-        delta = Mt6701WrapDeg(s_rawAtMinDeg) - Mt6701WrapDeg(rawDeg);
-        if (delta < 0.0f)
-        {
-            delta += 360.0f;
-        }
-    }
-    if (delta > fabsf(s_rawSpanDeg))
-    {
-        float overshootFromMax = delta - fabsf(s_rawSpanDeg);
-        float overshootFromMin = 360.0f - delta;
-        delta = (overshootFromMax <= overshootFromMin) ? fabsf(s_rawSpanDeg) : 0.0f;
-    }
-    ratio = delta / fabsf(s_rawSpanDeg);
-    if (ratio < 0.0f)
-    {
-        ratio = 0.0f;
-    }
-    if (ratio > 1.0f)
-    {
-        ratio = 1.0f;
-    }
-    return s_mappedMinDeg + ratio * (s_mappedMaxDeg - s_mappedMinDeg);
-}
-#define MT6701_I2C_ADDR_WRITE  ((uint8_t)(BOARD_MT6701_I2C_ADDR << 1U))
-#define MT6701_I2C_ADDR_READ   ((uint8_t)((BOARD_MT6701_I2C_ADDR << 1U) | 0x01U))
-#define MT6701_I2C_TIMEOUT     10000U
-
-#if 0
-static void Mt6701Delay(void)
-{
-    volatile uint32_t delay = 80U;
-    while (delay--)
-    {
-    }
-}
-
-static void Mt6701SclHigh(void)
-{
-    GPIO_SetBit(GPIOB, BOARD_I2C_SCL_PIN);
-    Mt6701Delay();
-}
-
-static void Mt6701SclLow(void)
-{
-    GPIO_ResetBit(GPIOB, BOARD_I2C_SCL_PIN);
-    Mt6701Delay();
-}
-
-static void Mt6701SdaHigh(void)
-{
-    GPIO_SetBit(GPIOB, BOARD_I2C_SDA_PIN);
-    Mt6701Delay();
-}
-
-static void Mt6701SdaLow(void)
-{
-    GPIO_ResetBit(GPIOB, BOARD_I2C_SDA_PIN);
-    Mt6701Delay();
-}
-
-static uint8_t Mt6701SdaRead(void)
-{
-    return (GPIO_ReadInputBit(GPIOB, BOARD_I2C_SDA_PIN) != 0U) ? 1U : 0U;
-}
-
-static uint8_t Mt6701WaitSclReleased(void)
-{
-    GPIO_SetBit(GPIOB, BOARD_I2C_SCL_PIN);
-    Mt6701Delay();
-
-    return 1U;
-}
-
-static void Mt6701Start(void)
-{
-    Mt6701SdaHigh();
-    Mt6701WaitSclReleased();
-    Mt6701SdaLow();
-    Mt6701SclLow();
-}
-
-static void Mt6701Stop(void)
-{
-    Mt6701SdaLow();
-    Mt6701WaitSclReleased();
-    Mt6701SdaHigh();
-}
-
-static uint8_t Mt6701WriteByte(uint8_t byte)
-{
-    uint8_t mask;
-    uint8_t ack;
-
-    for (mask = 0x80U; mask != 0U; mask >>= 1U)
-    {
-        if ((byte & mask) != 0U)
-        {
-            Mt6701SdaHigh();
-        }
-        else
-        {
-            Mt6701SdaLow();
-        }
-
-        if (Mt6701WaitSclReleased() == 0U)
-        {
-            return 0U;
-        }
-        Mt6701SclLow();
-    }
-
-    Mt6701SdaHigh();
-    if (Mt6701WaitSclReleased() == 0U)
-    {
-        return 0U;
-    }
-    ack = (Mt6701SdaRead() == 0U) ? 1U : 0U;
-    Mt6701SclLow();
-
-    return ack;
-}
-
-static uint8_t Mt6701ReadByte(uint8_t ack)
-{
-    uint8_t mask;
-    uint8_t byte = 0U;
-
-    Mt6701SdaHigh();
-
-    for (mask = 0x80U; mask != 0U; mask >>= 1U)
-    {
-        if (Mt6701WaitSclReleased() == 0U)
-        {
-            return 0U;
-        }
-        if (Mt6701SdaRead() != 0U)
-        {
-            byte |= mask;
-        }
-        Mt6701SclLow();
-    }
-
-    if (ack != 0U)
-    {
-        Mt6701SdaLow();
-    }
-    else
-    {
-        Mt6701SdaHigh();
-    }
-
-    (void)Mt6701WaitSclReleased();
-    Mt6701SclLow();
-    Mt6701SdaHigh();
-
-    return byte;
-}
-#endif
 
 static uint8_t Mt6701I2cWaitEvent(I2C_EVENT_T event)
 {
@@ -273,13 +80,11 @@ static void Mt6701I2cRecover(void)
 }
 
 /* Read ONE register in its own I2C transaction (addr+W, reg, repeated-start,
- * addr+R, read 1 byte, NACK, stop). The angle's two bytes are read with two
- * separate calls (see Mt6701ReadAngleRaw) rather than a single multi-byte burst
- * ON PURPOSE: a burst read would rely on the device auto-incrementing its
- * register pointer, and if it does not, the second byte just repeats the first,
- * turning the 14-bit angle into a ~1.4 deg staircase (frozen within each
- * high-byte band) — which makes calibration's stable-angle detector fire after
- * a tiny move. Addressing each register explicitly avoids that dependency. */
+ * addr+R, read 1 byte, NACK, stop). The two angle bytes are read with two
+ * separate calls (see AngleSensorBackendReadRawCount) rather than a burst ON
+ * PURPOSE: a burst read would rely on register auto-increment, and if the device
+ * does not, the second byte just repeats the first — turning the 14-bit angle
+ * into a ~1.4 deg staircase. Addressing each register explicitly avoids that. */
 static uint8_t Mt6701ReadReg(uint8_t reg, uint8_t *value)
 {
     uint8_t ok = 0U;
@@ -339,7 +144,7 @@ done:
     return ok;
 }
 
-void Mt6701Init(void)
+void AngleSensorBackendInit(void)
 {
     GPIO_Config_T gpio;
     I2C_Config_T i2c;
@@ -367,118 +172,29 @@ void Mt6701Init(void)
     s_initDone = 1U;
 }
 
-uint8_t Mt6701ReadAngleRaw(uint16_t *rawAngle)
+uint8_t AngleSensorBackendReadRawCount(uint16_t *rawCount)
 {
     uint8_t hi = 0U;
     uint8_t lo = 0U;
 
-    /* Two separate single-register reads (NOT one burst) — see Mt6701ReadReg
-     * for why. 14-bit angle = ANGLE_H[7:0] (high 8) | ANGLE_L[7:2] (low 6). */
-    if ((rawAngle == NULL) ||
-        (Mt6701ReadReg(BOARD_MT6701_ANGLE_H, &hi) == 0U) ||
-        (Mt6701ReadReg(BOARD_MT6701_ANGLE_L, &lo) == 0U))
-    {
-        s_errorCount = SensorErrorCountUpdate(s_errorCount, 0U);
-        return 0U;
-    }
-
-    *rawAngle = (uint16_t)(((uint16_t)hi << 6) | (lo >> 2));
-    s_lastRawCount = *rawAngle;
-    s_errorCount = SensorErrorCountUpdate(s_errorCount, 1U);
-    return 1U;
-}
-
-uint8_t Mt6701ReadAngleDeg(float *angleDeg)
-{
-    uint16_t rawAngle = 0U;
-    float rawDeg;
-    float mappedDeg;
-    if ((angleDeg == NULL) || (Mt6701ReadAngleRaw(&rawAngle) == 0U))
+    /* 14-bit angle = ANGLE_H[7:0] (high 8) | ANGLE_L[7:2] (low 6). */
+    if ((rawCount == NULL) ||
+        (Mt6701ReadReg(MT6701_ANGLE_H, &hi) == 0U) ||
+        (Mt6701ReadReg(MT6701_ANGLE_L, &lo) == 0U))
     {
         return 0U;
     }
-    rawDeg = ((float)rawAngle * 360.0f) / 16384.0f;
-    mappedDeg = Mt6701MapRawDeg(rawDeg);
-    if (mappedDeg < 0.0f)
-    {
-        mappedDeg = 0.0f;
-    }
-    if (mappedDeg > 360.0f)
-    {
-        mappedDeg = 360.0f;
-    }
-    *angleDeg = mappedDeg;
+
+    *rawCount = (uint16_t)(((uint16_t)hi << 6) | (lo >> 2));
     return 1U;
-}
-uint8_t Mt6701SetAngleMap(float rawAtMinDeg, float rawAtMaxDeg,
-                          float mappedMinDeg, float mappedMaxDeg)
-{
-    float span = Mt6701SignedAngleDelta(rawAtMinDeg, rawAtMaxDeg);
-    if ((fabsf(span) < 1.0f) || ((mappedMaxDeg - mappedMinDeg) < 1.0f))
-    {
-        s_angleMapValid = 0U;
-        return 0U;
-    }
-    s_rawAtMinDeg = rawAtMinDeg;
-    s_rawAtMaxDeg = rawAtMaxDeg;
-    s_mappedMinDeg = mappedMinDeg;
-    s_mappedMaxDeg = mappedMaxDeg;
-    s_rawSpanDeg = span;
-    s_angleMapValid = 1U;
-    return 1U;
-}
-void Mt6701ClearAngleMap(void)
-{
-    s_angleMapValid = 0U;
-    s_rawAtMinDeg = 0.0f;
-    s_rawAtMaxDeg = 0.0f;
-    s_mappedMinDeg = 0.0f;
-    s_mappedMaxDeg = 0.0f;
-    s_rawSpanDeg = 1.0f;
-}
-uint8_t Mt6701AngleMapIsValid(void)
-{
-    return s_angleMapValid;
-}
-/* Calibrated logical angle range; before a valid calibration exists these
- * fall back to the compile-time defaults so the node stays drivable. */
-float Mt6701CalibMinDeg(void)
-{
-    return (s_angleMapValid != 0U) ? s_mappedMinDeg : ANGLE_CALIB_MIN_DEG;
-}
-float Mt6701CalibMaxDeg(void)
-{
-    return (s_angleMapValid != 0U) ? s_mappedMaxDeg : ANGLE_CALIB_MAX_DEG;
-}
-float Mt6701GetRawAtMinDeg(void)
-{
-    return s_rawAtMinDeg;
-}
-float Mt6701GetRawAtMaxDeg(void)
-{
-    return s_rawAtMaxDeg;
-}
-float Mt6701GetRawSpanDeg(void)
-{
-    return s_rawSpanDeg;
-}
-float Mt6701GetLastRawDeg(void)
-{
-    return ((float)s_lastRawCount * 360.0f) / 16384.0f;
-}
-uint8_t Mt6701GetErrorCount(void)
-{
-    return s_errorCount;
-}
-uint16_t Mt6701GetLastRawCount(void)
-{
-    return s_lastRawCount;
 }
 
-/* ---------------------------------------------------------------- */
-/* Bring-up diagnostics (MT6701_DIAG build)                          */
-/* ---------------------------------------------------------------- */
-uint8_t Mt6701DebugIdleLines(void)
+float AngleSensorBackendCountsPerRev(void)
+{
+    return MT6701_COUNTS_PER_REV;
+}
+
+uint8_t AngleSensorBackendIdleLines(void)
 {
     uint8_t v = 0U;
 
@@ -487,7 +203,7 @@ uint8_t Mt6701DebugIdleLines(void)
     return v;
 }
 
-uint8_t Mt6701DebugProbeAddr(uint8_t addr7)
+uint8_t AngleSensorBackendProbeAddr(uint8_t addr7)
 {
     uint8_t ack = 0U;
 
@@ -511,7 +227,4 @@ uint8_t Mt6701DebugProbeAddr(uint8_t addr7)
     return ack;
 }
 
-uint8_t Mt6701DebugReadReg(uint8_t reg, uint8_t *value)
-{
-    return Mt6701ReadReg(reg, value);
-}
+#endif /* ANGLE_SENSOR == ANGLE_SENSOR_MT6701 */
