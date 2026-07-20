@@ -86,7 +86,7 @@ static void submit_angles(const float angles[6])
         heights[i] = (angles[i] < 0) ? -1.0f : (float)height_from_angle(angles[i]);
     }
     execute_gateway_commands(
-        (long long)hal_system_get_tick_ms(),
+        GATEWAY_TS_INTERNAL,   /* internal submission: bypass the epoch-ms replay guard */
         heights[0], heights[1], heights[2],
         heights[3], heights[4], heights[5],
         999.0f   /* Trusted pre-defined sequence; skip adjacent-diff safety check */

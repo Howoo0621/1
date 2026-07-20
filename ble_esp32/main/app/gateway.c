@@ -671,10 +671,13 @@ bool gateway_is_queue_idle(void)
  */
 static void start_next_motor(void)
 {
-    // Check whether a delay is required.
+    // Check whether a delay is required. Guard the subtraction: the counter is
+    // unsigned and loaded from a configurable delay, so decrementing when it
+    // holds 1..CONTROL_LOOP_MS-1 (or a negative config value) would underflow to
+    // ~4.29e9 and stall the queue for ~49 days.
     if (motor_start_delay_counter > 0) {
-        motor_start_delay_counter -= CONTROL_LOOP_MS;
         if (motor_start_delay_counter > CONTROL_LOOP_MS) {
+            motor_start_delay_counter -= CONTROL_LOOP_MS;
             return;
         }
         motor_start_delay_counter = 0;
@@ -743,18 +746,24 @@ static void start_next_motor(void)
  */
 void gateway_update_motor_queue(void)
 {
-    if (current_motor_index == -1) {
+    /* Snapshot the shared index once and bounds-check it. A higher-priority
+     * BLE-RX / UART task can run execute_gateway_commands()/handle_estop() and
+     * set current_motor_index = -1 (and rewrite motor_queue[]) while this
+     * main-loop function is mid-flight; reading it once here prevents a
+     * motor_queue[-1] out-of-bounds access. */
+    int8_t idx = current_motor_index;
+    if (idx < 0 || idx >= MOTOR_TOTAL_COUNT) {
         // No task is executing; try to start the next one.
         start_next_motor();
         return;
     }
     // Check whether the current motor has finished.
-    uint8_t motor_id = motor_queue[current_motor_index].motor_id;
+    uint8_t motor_id = motor_queue[idx].motor_id;
     uint8_t status = motor_status[motor_id - 1];
     
     if (status == MOTOR_STATUS_ARRIVED) {
         ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_done\", \"id\":%d}\n", motor_id);
-        motor_queue[current_motor_index].valid = false;
+        motor_queue[idx].valid = false;
         current_motor_index = -1;
         
         system_config_t *cfg = config_mgr_get();
@@ -778,17 +787,17 @@ void gateway_update_motor_queue(void)
          * restarts the motor with static friction already broken — the same
          * recovery a second manual click performs — so a start-from-rest strain
          * or transient jam completes without user intervention. */
-        if (motor_queue[current_motor_index].retries < MOTOR_DISPATCH_RETRY_MAX) {
-            motor_queue[current_motor_index].retries++;
+        if (motor_queue[idx].retries < MOTOR_DISPATCH_RETRY_MAX) {
+            motor_queue[idx].retries++;
             ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_retry\", \"id\":%d, \"attempt\":%d, \"msg\":\"Stalled, re-issuing command\"}\n",
-                            motor_id, motor_queue[current_motor_index].retries);
+                            motor_id, motor_queue[idx].retries);
             current_motor_index = -1;
             start_next_motor();  /* re-dispatches this same task: it is the first valid one */
             return;
         }
         // Motor stalled; skip this task.
         ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_skip\", \"id\":%d, \"msg\":\"Motor stalled\"}\n", motor_id);
-        motor_queue[current_motor_index].valid = false;
+        motor_queue[idx].valid = false;
         current_motor_index = -1;
 
         /* Motor stalled after all retries exhausted — the active mode cannot
@@ -812,7 +821,7 @@ void gateway_update_motor_queue(void)
         motor_wait_timeout += CONTROL_LOOP_MS;
         if (motor_wait_timeout > MOTOR_WAIT_TIMEOUT_MS) {
             ble_message_send_fmt("{\"motor\":\"DC\", \"status\":\"queue_timeout\", \"id\":%d, \"msg\":\"Motor timeout, skipping\"}\n", motor_id);
-            motor_queue[current_motor_index].valid = false;
+            motor_queue[idx].valid = false;
             current_motor_index = -1;
 
             /* Motor did not arrive within the timeout window — the active mode
@@ -851,12 +860,19 @@ void gateway_update_motor_queue(void)
 void execute_gateway_commands(long long ts, float a1, float a2, float a3,
                                      float a4, float a5, float a6, float current_limit)
 {
-    if (last_valid_timestamp != 0 && ts <= last_valid_timestamp) {
-        indicator_set(150, 0, 0, 10);
-        ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"Timestamp expired\"}\n");
-        return;
+    /* Firmware-internal submissions (buttons / mode sequences) carry no epoch
+     * clock and must not be gated against — or overwrite — the external client's
+     * epoch-ms replay guard. Skipping both keeps hardware buttons working after
+     * any app command (an uptime-ms ts is always < a stored epoch ts, which
+     * would otherwise reject every button command until reboot). */
+    if (ts != GATEWAY_TS_INTERNAL) {
+        if (last_valid_timestamp != 0 && ts <= last_valid_timestamp) {
+            indicator_set(150, 0, 0, 10);
+            ble_message_send("{\"motor\":\"DC\", \"status\":\"error\", \"msg\":\"Timestamp expired\"}\n");
+            return;
+        }
+        last_valid_timestamp = ts;
     }
-    last_valid_timestamp = ts;
 
     /** Array of target angles for the six motors; indices 0~5 correspond to motor IDs 1~6. */
     /* a1~a6: height 0~254, -1=ignore; adjacent limit compares height values */

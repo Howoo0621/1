@@ -3,7 +3,7 @@
 #include "board_config.h"
 #include "board_driver.h"
 #include "can_service.h"
-#include "sensor_mt6701.h"
+#include "angle_sensor.h"
 #include "sensor_error.h"
 #include "system_state.h"
 #include "system_tick.h"
@@ -164,19 +164,19 @@ static void DebugUartSendRuntimeStatus(float angle)
     DebugUartSendString(" pwm=");
     DebugUartSendInt(s_motor.actual_pwm);
     DebugUartSendString(" raw=");
-    DebugUartSendFloatX100(Mt6701GetLastRawDeg());
+    DebugUartSendFloatX100(AngleSensorGetLastRawDeg());
     DebugUartSendString(" map=");
-    DebugUartSendUint(Mt6701AngleMapIsValid());
+    DebugUartSendUint(AngleSensorMapIsValid());
     DebugUartSendString(" min=");
-    DebugUartSendFloatX100(Mt6701GetRawAtMinDeg());
+    DebugUartSendFloatX100(AngleSensorGetRawAtMinDeg());
     DebugUartSendString(" max=");
-    DebugUartSendFloatX100(Mt6701GetRawAtMaxDeg());
+    DebugUartSendFloatX100(AngleSensorGetRawAtMaxDeg());
     DebugUartSendString(" span=");
-    DebugUartSendFloatX100(Mt6701GetRawSpanDeg());
+    DebugUartSendFloatX100(AngleSensorGetRawSpanDeg());
     DebugUartSendString(" fault=");
     DebugUartSendUint(BoardReadFaultPin());
     DebugUartSendString(" enc_err=");
-    DebugUartSendUint(Mt6701GetErrorCount());
+    DebugUartSendUint(AngleSensorGetErrorCount());
     DebugUartSendLineEnd();
 }
 
@@ -303,6 +303,8 @@ static const char *CalibStateToString(CalibrationState_t state)
     }
 }
 
+static float RawCountToDeg(uint16_t rawCount);
+
 static void DebugUartSendCalibStatus(uint16_t rawCount)
 {
     DebugUartSendString("CALIB state=");
@@ -316,7 +318,7 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
     DebugUartSendString(" raw=");
     DebugUartSendUint(rawCount);
     DebugUartSendString(" rawDeg=");
-    DebugUartSendFloatX100(((float)rawCount * 360.0f) / 16384.0f);
+    DebugUartSendFloatX100(RawCountToDeg(rawCount));
     DebugUartSendString(" lastRaw=");
     DebugUartSendUint(s_calibLastRaw);
     DebugUartSendString(" fwdRaw=");
@@ -334,7 +336,10 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
 
 static float RawCountToDeg(uint16_t rawCount)
 {
-    return ((float)rawCount * 360.0f) / 16384.0f;
+    /* Use the active sensor's counts-per-rev (via the adapter) so calibration
+     * stores raw-degrees in the SAME scale the runtime map reads them back —
+     * a hard-coded full-scale silently breaks the map on a different-bit sensor. */
+    return AngleSensorRawCountToDeg(rawCount);
 }
 
 static float SignedRawSpanDeg(float rawFromDeg, float rawToDeg)
@@ -362,7 +367,7 @@ static void CalibrationResetRuntime(void)
 {
     s_calibCycleCount = 0U;
     s_calibStableCount = 0U;
-    s_calibLastRaw = Mt6701GetLastRawCount();
+    s_calibLastRaw = AngleSensorGetLastRawCount();
 }
 
 static void CalibrationFail(void)
@@ -383,8 +388,8 @@ CalibrationStart(void)
     uint16_t rawCount = 0U;
 
     motor_ctrl_emergency_stop(&s_motor);
-    Mt6701ClearAngleMap();
-    if (Mt6701ReadAngleRaw(&rawCount) == 0U)
+    AngleSensorClearMap();
+    if (AngleSensorReadRaw(&rawCount) == 0U)
     {
         CalibrationFail();
         return;
@@ -422,18 +427,24 @@ static uint8_t CalibrationRawIsStable(uint16_t rawCount)
         diff = s_calibLastRaw - rawCount;
     }
 
-    s_calibLastRaw = rawCount;
-
-    if (diff <= CALIBRATION_RAW_STABLE_THRESHOLD)
+    /* Net-progress end-stop detection: s_calibLastRaw is the ANCHOR, not the
+     * previous sample. While the shaft makes real net progress (> threshold)
+     * away from the anchor it is still moving toward the stop — re-anchor and
+     * clear the count. Only when it makes no net progress beyond the threshold
+     * for CALIBRATION_STABLE_CYCLES is it pressed against the stop. This
+     * tolerates per-sample sensor jitter that can rival the per-cycle travel
+     * (which a cycle-to-cycle difference test cannot). */
+    if (diff > CALIBRATION_RAW_STABLE_THRESHOLD)
+    {
+        s_calibLastRaw = rawCount;   /* moved: re-anchor */
+        s_calibStableCount = 0U;
+    }
+    else
     {
         if (s_calibStableCount < 0xFFFFU)
         {
             s_calibStableCount++;
         }
-    }
-    else
-    {  
-        s_calibStableCount = 0U;
     }
 
     return (s_calibStableCount >= CALIBRATION_STABLE_CYCLES) ? 1U : 0U;
@@ -450,7 +461,7 @@ static void CalibrationUpdate(void)
         return;
     }
 
-    if (Mt6701ReadAngleRaw(&rawCount) == 0U)
+    if (AngleSensorReadRaw(&rawCount) == 0U)
     {
         CalibrationFail();
         return;
@@ -513,7 +524,7 @@ static void CalibrationUpdate(void)
                 /* Anchor the map by DIRECTION, not raw value: the reverse end
                  * stop (reached by -PWM) is always mapped angle 0 (height 0) and
                  * the forward end stop (reached by +PWM) is always the max (height
-                 * 254). Mt6701SetAngleMap carries the signed raw span, so whether
+                 * 254). AngleSensorSetMap carries the signed raw span, so whether
                  * the sensor/magnet were installed with forward_raw > reverse_raw
                  * or the reverse, increasing height always drives the same physical
                  * way (rotor outward). Both raw orderings are unit-tested.
@@ -522,7 +533,7 @@ static void CalibrationUpdate(void)
                  * the sensor sits on the output shaft, so [0, spanDeg] gives true
                  * physical degrees and the operating max angle automatically
                  * follows each unit's real calibrated end stop. */
-                if (Mt6701SetAngleMap(s_calibReverseDeg, s_calibForwardDeg,
+                if (AngleSensorSetMap(s_calibReverseDeg, s_calibForwardDeg,
                                        ANGLE_CALIB_MIN_DEG,
                                        ANGLE_CALIB_MIN_DEG + spanDeg) == 0U)
                 {
@@ -720,7 +731,7 @@ static void CheckAndReportSensorError(void)
 {
     bool reported = (s_sensorErrorReported != 0U);
 
-    if (SensorErrorReportUpdate(Mt6701GetErrorCount(), SENSOR_ERROR_THRESHOLD, &reported))
+    if (SensorErrorReportUpdate(AngleSensorGetErrorCount(), SENSOR_ERROR_THRESHOLD, &reported))
     {
         CanServiceSendFeedback(&s_motor, CAN_CMD_QUERY, MOTOR_STATUS_SENSOR_ERROR);
     }
@@ -731,35 +742,29 @@ static void DebugPrintMt6701Raw(void)
 {
     uint16_t rawCount = 0U;
     uint8_t ok;
-    uint8_t idle;
-    uint8_t ack;
-    uint8_t hi = 0U;
-    uint8_t lo = 0U;
-    uint8_t hiOk;
-    uint8_t loOk;
 
-    ok = Mt6701ReadAngleRaw(&rawCount);
+    ok = AngleSensorReadRaw(&rawCount);
     if (ok != 0U)
     {
         DebugUartSendString("MT6701 raw=");
         DebugUartSendUint(rawCount);
         DebugUartSendString(" angle_x100=");
-        DebugUartSendUint(((uint32_t)rawCount * 36000U) / 16384U);
+        DebugUartSendUint((uint32_t)(RawCountToDeg(rawCount) * 100.0f));
         DebugUartSendString(" err=");
-        DebugUartSendUint(Mt6701GetErrorCount());
+        DebugUartSendUint(AngleSensorGetErrorCount());
         DebugUartSendLineEnd();
     }
     else
     {
         DebugUartSendString("MT6701 read_failed last_raw=");
-        DebugUartSendUint(Mt6701GetLastRawCount());
+        DebugUartSendUint(AngleSensorGetLastRawCount());
         DebugUartSendString(" err=");
-        DebugUartSendUint(Mt6701GetErrorCount());
+        DebugUartSendUint(AngleSensorGetErrorCount());
         DebugUartSendLineEnd();
     }
 
-    // idle = Mt6701DebugIdleLines();
-    // ack = Mt6701DebugProbeAddr(BOARD_MT6701_I2C_ADDR);
+    // idle = AngleSensorDebugIdleLines();
+    // ack = AngleSensorDebugProbeAddr(BOARD_MT6701_I2C_ADDR);
     // hiOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_H, &hi);
     // loOk = Mt6701DebugReadReg(BOARD_MT6701_ANGLE_L, &lo);
 
@@ -862,10 +867,11 @@ static void RunControlLoop(void)
      * 500ms and tripped a FALSE stall. Centi-degrees + net-progress tracking
      * (see control_protection.c) make "frozen" mean truly not moving.
      *
-     * Skip during the startup/kick phase (first STARTUP_PHASE_MS + kick time)
-     * to avoid tripping on the intentional high-current burst that breaks
-     * static friction. Calibration is handled separately (no motor_ctrl_update
-     * involved), so is_startup_phase is only true during motor moves. */
+     * Skip during the startup grace (first STARTUP_PHASE_MS of a move) to avoid
+     * tripping on the near-stall break-away current the motor draws while the PI
+     * integral winds up torque from rest. Calibration is handled separately (no
+     * motor_ctrl_update involved), so is_startup_phase is only true during motor
+     * moves. */
     if ((s_calibState == CALIB_STATE_IDLE) && s_motor.is_startup_phase)
     {
         ControlProtectionSetCommandTimestamp(SystemStateGetUptimeMs());
@@ -944,7 +950,7 @@ static void Mt6701DiagLoop(void)
     DebugUartSendLineEnd();
 
     /* One-time bus health + I2C address scan. */
-    idle = Mt6701DebugIdleLines();
+    idle = AngleSensorDebugIdleLines();
     DebugUartSendString("idle SDA=");
     DebugUartSendUint((idle & 0x01U) ? 1U : 0U);
     DebugUartSendString(" SCL=");
@@ -956,7 +962,7 @@ static void Mt6701DiagLoop(void)
     count = 0U;
     for (a = 1U; a < 0x78U; a++)
     {
-        if (Mt6701DebugProbeAddr(a) != 0U)
+        if (AngleSensorDebugProbeAddr(a) != 0U)
         {
             DebugUartSendString(" ");
             DebugUartSendHex8(a);
@@ -970,14 +976,14 @@ static void Mt6701DiagLoop(void)
     DebugUartSendString("  n=");
     DebugUartSendUint(count);
     DebugUartSendLineEnd();
-    DebugUartSendString("--- streaming angle via Mt6701ReadAngleRaw @ ~150ms; sweep the rotor ---");
+    DebugUartSendString("--- streaming angle via AngleSensorReadRaw @ ~150ms; sweep the rotor ---");
     DebugUartSendLineEnd();
 
     /* Fast stream of the production read path so we can watch it track. */
     for (;;)
     {
         uint16_t raw = 0U;
-        uint8_t ok = Mt6701ReadAngleRaw(&raw);
+        uint8_t ok = AngleSensorReadRaw(&raw);
 
         DebugUartSendString("raw=");
         DebugUartSendUint(raw);
@@ -986,7 +992,7 @@ static void Mt6701DiagLoop(void)
         DebugUartSendString(" ok=");
         DebugUartSendUint(ok);
         DebugUartSendString(" err=");
-        DebugUartSendUint(Mt6701GetErrorCount());
+        DebugUartSendUint(AngleSensorGetErrorCount());
         DebugUartSendLineEnd();
 
         SystemTickDelayMs(150U);
@@ -1014,7 +1020,7 @@ int main(void)
     DebugUartInit();
 
 #ifdef MT6701_DIAG
-    Mt6701Init();
+    AngleSensorInit();
     Mt6701DiagLoop();   /* never returns; CAN/motor are never started */
 #endif
 
@@ -1027,12 +1033,12 @@ int main(void)
 
     BoardPwmInit();
     AdcServiceInit();
-    Mt6701Init();
+    AngleSensorInit();
     {
         calib_storage_map_t map;
         if (CalibStorageLoad(&map) != 0U)
         {
-            (void)Mt6701SetAngleMap(map.raw_at_min_deg, map.raw_at_max_deg,
+            (void)AngleSensorSetMap(map.raw_at_min_deg, map.raw_at_max_deg,
                                     map.mapped_min_deg, map.mapped_max_deg);
         }
         else

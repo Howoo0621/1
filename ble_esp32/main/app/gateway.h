@@ -59,9 +59,21 @@ void gateway_broadcast_config(void);
 void gateway_update_motor_queue(void);
 
 /**
+ * @brief Timestamp sentinel for firmware-internal submissions (buttons / mode
+ *        sequences). External host/BLE clients send wall-clock epoch-ms
+ *        timestamps that feed the monotonic replay guard; internal callers have
+ *        no epoch clock (only uptime ms), so they pass this sentinel to skip the
+ *        guard entirely and avoid polluting last_valid_timestamp. Never a value
+ *        a real client would send.
+ */
+#define GATEWAY_TS_INTERNAL (-1LL)
+
+/**
  * @brief Execute a multi-motor target-angle command programmatically.
  *
- * @param ts            Monotonic timestamp (pass hal_system_get_tick_ms()).
+ * @param ts            Wall-clock epoch-ms timestamp for external commands
+ *                      (monotonic replay guard), or GATEWAY_TS_INTERNAL for
+ *                      firmware-generated submissions.
  * @param a1..a6        Motor heights (HEIGHT_CMD_MIN..HEIGHT_CMD_MAX), -1 = skip.
  * @param current_limit  Max adjacent height diff; pass a large value (e.g. 999)
  *                       for trusted pre-defined sequences like ball-return.

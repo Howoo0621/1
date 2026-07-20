@@ -96,7 +96,12 @@ void enum_logic_process(enum_state_t *st,
             new_holder[id] = claimers[id][keep];
             new_miss[id] = 0;
             for (int k = 0; k < n_claim[id]; k++) {
-                if (k != keep) {
+                /* Bound the write: across all ids the displaced claimers can
+                 * exceed ENUM_MAX_NODES (up to ENUM_MAX_NODES per id), but only
+                 * ENUM_MAX_NODES ids exist so no more than that can ever be
+                 * reassigned below (lowest_free() runs out first). Capping here
+                 * prevents a relocate[] stack overflow. */
+                if (k != keep && n_reloc < ENUM_MAX_NODES) {
                     relocate[n_reloc++] = claimers[id][k];
                 }
             }

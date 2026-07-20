@@ -35,7 +35,7 @@
 #include "can_service.h"
 #include "motor_controller.h"
 #include "control_protection.h"
-#include "sensor_mt6701.h"
+#include "angle_sensor.h"
 #include "system_state.h"
 #include "node_id.h"
 #include "apm32f10x_gpio.h"
@@ -203,9 +203,9 @@ static void ts_normalise(char *p)
 static void cmd_status(void)
 {
     float angle = 0.0f;
-    uint16_t raw = Mt6701GetLastRawCount();
+    uint16_t raw = AngleSensorGetLastRawCount();
     uint16_t ipropi_raw = AdcServiceReadIpropiRaw();
-    (void)Mt6701ReadAngleDeg(&angle);
+    (void)AngleSensorReadDeg(&angle);
 
     ts_reply_begin();
     ts_puts("STATUS");
@@ -220,8 +220,8 @@ static void cmd_status(void)
     ts_put_kv_u("state",       (uint32_t)SystemStateGet());
     ts_put_kv_u("uptime_ms",   SystemStateGetUptimeMs());
     ts_put_kv_u("raw",         (uint32_t)raw);
-    ts_put_kv_u("calib_ok",    Mt6701AngleMapIsValid());
-    ts_put_kv_u("sensor_err",  Mt6701GetErrorCount());
+    ts_put_kv_u("calib_ok",    AngleSensorMapIsValid());
+    ts_put_kv_u("sensor_err",  AngleSensorGetErrorCount());
     /* M12 current sampling: report both the raw IPROPI ADC count and the
      * firmware's milliamp conversion so the host can compare against a
      * bench multimeter and re-derive the scaling if needed. */
@@ -231,9 +231,9 @@ static void cmd_status(void)
      * endpoint angles + span, centi-degrees) so the host can confirm the map
      * survives a power cycle with identical values (i.e. the CRC-checked Flash
      * record reloaded). cal_span_x100 == 0 when no valid map is loaded. */
-    ts_put_kv_i("cal_min_x100",  (int32_t)(Mt6701GetRawAtMinDeg() * 100.0f));
-    ts_put_kv_i("cal_max_x100",  (int32_t)(Mt6701GetRawAtMaxDeg() * 100.0f));
-    ts_put_kv_i("cal_span_x100", (int32_t)(Mt6701GetRawSpanDeg() * 100.0f));
+    ts_put_kv_i("cal_min_x100",  (int32_t)(AngleSensorGetRawAtMinDeg() * 100.0f));
+    ts_put_kv_i("cal_max_x100",  (int32_t)(AngleSensorGetRawAtMaxDeg() * 100.0f));
+    ts_put_kv_i("cal_span_x100", (int32_t)(AngleSensorGetRawSpanDeg() * 100.0f));
     ts_reply_end();
 }
 

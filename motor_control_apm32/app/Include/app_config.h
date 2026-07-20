@@ -2,6 +2,7 @@
 #define APP_CONFIG_H
 
 #include <stdint.h>
+#include "board_config.h"   /* ANGLE_SENSOR selection (sets resolution-dependent defaults) */
 
 /* Fallback / default node id, used by the bootloader before the app has an
  * assigned id. Operationally the id is assigned at runtime by the ESP32 master
@@ -61,20 +62,33 @@
 #define CALIBRATION_SETTLE_CYCLES 30U
 #define CALIBRATION_STABLE_CYCLES 80U
 #define CALIBRATION_MAX_CYCLES 1200U
-#define CALIBRATION_RAW_STABLE_THRESHOLD 2U
+/* End-stop detection uses NET PROGRESS (not cycle-to-cycle diff): while the
+ * shaft still moves more than this many raw counts away from its anchor it is
+ * "searching"; once it makes no net progress beyond this for
+ * CALIBRATION_STABLE_CYCLES it is judged pressed against the stop. The threshold
+ * must sit above the sensor's per-sample noise (which under motor PWM can rival
+ * the per-cycle travel) yet well below the speed*window the motor covers. */
+#if ANGLE_SENSOR == ANGLE_SENSOR_KTH5502
+#define CALIBRATION_RAW_STABLE_THRESHOLD 100U  /* 16-bit under motor PWM noise (~0.55deg) */
+#else
+#define CALIBRATION_RAW_STABLE_THRESHOLD 10U   /* 14-bit MT6701 (~0.22deg) */
+#endif
 
 #define POSITION_TOLERANCE 1.5f
 #define POSITION_ARRIVE_DEADBAND 0.3f
-#define PD_KP_DEFAULT 500.0f
-#define PD_KD_DEFAULT 50.0f
-#define TRAJ_MAX_VEL_DPS 120.0f
-#define TRAJ_MAX_ACCEL_DPS2 360.0f
-#define TRAJ_VEL_FF_GAIN 8.0f
-#define STARTUP_INITIAL_PWM 2500
+/* Smooth PI position control (motor_controller.c). Kp sets the bulk approach
+ * speed; the integral winds up to overcome static friction and null the
+ * steady-state error, so the shaft moves and settles in one continuous motion —
+ * no trajectory profile, no startup kick/ramp, no minimum-PWM creep (all of
+ * which produced the old two-stage, flickering movement). The integral TERM is
+ * clamped to ±min_pwm (the per-node static-friction estimate, configurable via
+ * the CONFIG frame) for anti-windup. Bench-tune Kp/Ki to the mechanism if the
+ * approach is too slow (raise Kp) or the final settle is too soft (raise Ki). */
+#define PI_KP_DEFAULT 500.0f
+#define PI_KI_DEFAULT 7000.0f
+/* Startup grace (ms): suppresses stall detection while the integral builds the
+ * initial break-away torque. Does NOT shape the PWM output. */
 #define STARTUP_PHASE_MS 200U
-#define STARTUP_PWM_STEP 300
-#define STARTUP_KICK_PWM 6000
-#define STARTUP_KICK_MS 30U
 #define STALL_DETECT_CYCLES 300U
 #define STALL_DETECT_CYCLES_STARTUP 450U
 #define STALL_SPEED_THRESH 0.2f

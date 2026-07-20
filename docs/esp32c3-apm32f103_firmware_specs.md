@@ -66,8 +66,8 @@ See the hardware spec `APM32_Motor_Controller_HW_Spec_V1.2` (internal label "ver
 | Function | Device | MCU pins |
 |----------|--------|----------|
 | Motor driver (PH/EN) | DRV8876 | `EN`=PB1 (TIM3_CH4 PWM, 5 kHz), `PH`=PB0, `nSLEEP`=PA7, `nFAULT`=PA6 |
-| Current sense | DRV8876 IPROPI → R8 (2.2 kΩ) | PA0 / ADC1_IN0 |
-| Angle feedback | MT6701 (software bit-bang I²C) | `SDA`=PB10, `SCL`=PB11 |
+| Current sense | DRV8876 IPROPI → R8 (2.2 kΩ), R7 (33 Ω) RC filter | PA3 / ADC1_IN3 |
+| Angle feedback | MT6701 (hardware I²C2) | `SCL`=PB10, `SDA`=PB11 |
 | CAN | SIT65HVD230 transceiver | `RX`=PA11, `TX`=PA12 |
 | Status LED | — | PB2 |
 | Debug UART1 | WCH USB-UART | `TX`=PA9, `RX`=PA10 @ 115200 8N1 |
@@ -130,9 +130,9 @@ Application source is under `motor_control_apm32/app/Source/`, headers in `app/I
 | File | Responsibility |
 |------|----------------|
 | `main.c` | Startup init, main control loop, calibration state machine, CAN command dispatch, UART debug output |
-| `motor_controller.c` | PD closed loop, trapezoidal trajectory planning, net-progress stall detection, arrival decision, fault handling |
+| `motor_controller.c` | PI closed loop (smooth, single-stage), net-progress stall detection, arrival decision, fault handling |
 | `can_service.c` | CAN protocol parsing, master-driven node enumeration (POLL/OFFER/ACK/ASSIGN), frame dispatch and feedback |
-| `sensor_mt6701.c` | MT6701 software bit-bang I²C driver, raw-angle → calibrated-angle mapping, read-error counting |
+| `sensor_mt6701.c` | MT6701 hardware I²C2 driver, raw-angle → calibrated-angle mapping, read-error counting |
 | `board_driver.c` | GPIO/PWM(TIM3_CH4)/CAN(50 kbps) peripheral init, motor phase and duty control |
 | `adc_service.c` | ADC1 IPROPI current sampling, raw → mA conversion |
 | `calib_storage.c` | Calibration data Flash read/write (0x0801FC00), CRC32 check |
@@ -238,7 +238,7 @@ Bootloader fallback: if the app never ran (e.g. a recovery scenario), the bootlo
 
 ## 7. MT6701 magnetic encoder
 
-An absolute magnetic encoder, 14-bit angle (0–16383 counts = 0–360°), read over **software bit-bang I²C** (`sensor_mt6701.c`).
+An absolute magnetic encoder, 14-bit angle (0–16383 counts = 0–360°), read over the **hardware I²C2** peripheral (`sensor_mt6701.c`).
 
 **Register/address** (`board_config.h:20-22`): 7-bit address `0x06`, angle high byte `0x03` (bits13:6), low byte `0x04` (bits5:0). Pins `SDA`=PB10, `SCL`=PB11 (open-drain, pulled up on the board).
 
@@ -273,36 +273,35 @@ ANGLE_LIMIT_MARGIN_FWD_DEG = 3.5°   forward safety margin
 ### 8.1 Control modes
 
 - **SUB_MODE_SPEED**: open-loop PWM.
-- **SUB_MODE_POSITION**: PD closed loop to a target angle.
-- **SUB_MODE_TIMED**: reach the target angle within a given number of milliseconds (trajectory planned under a time constraint).
+- **SUB_MODE_POSITION**: PI closed loop to a target angle.
+- **SUB_MODE_TIMED**: (reserved; the master only ever emits POSITION) drives to the target angle via the same PI loop.
 
-### 8.2 PD controller + velocity feed-forward
+### 8.2 Smooth PI position controller
 
 `motor_controller.c` output:
 
 ```c
-output = kp * error + kd * derivative + TRAJ_VEL_FF_GAIN * profile_velocity;
+integral += error * dt;                         // error = target_angle - now_angle
+i_term = clamp(ki * integral, -min_pwm, +min_pwm);   // anti-windup
+output = clamp(kp * error + i_term, -set_speed, +set_speed);
 ```
 
-Parameters (`app_config.h:65-85`):
+There is **no trajectory profile, no startup kick/ramp and no minimum-PWM floor** — those produced the old two-stage, flickering motion. The proportional term sets the bulk approach speed; the integral winds up to counter static friction, so the shaft accelerates from rest and settles on target in one continuous move. The integral **term** is clamped to ±`min_pwm` (the per-node static-friction estimate): at the target it just balances friction, so there is no overshoot kick, and elsewhere it never dominates the proportional term.
+
+Parameters (`app_config.h`):
 
 | Parameter | Default | Note |
 |-----------|---------|------|
-| `PD_KP_DEFAULT` | 500.0 | Proportional gain |
-| `PD_KD_DEFAULT` | 50.0 | Derivative gain (first difference of error, no filtering) |
-| `TRAJ_VEL_FF_GAIN` | 8.0 | Velocity feed-forward coefficient |
-| `TRAJ_MAX_VEL_DPS` | 120.0 | Trajectory max velocity (deg/s) |
-| `TRAJ_MAX_ACCEL_DPS2` | 360.0 | Trajectory max acceleration (deg/s²) |
-| `DEFAULT_MIN_PWM` | 3500 | Startup minimum PWM (overcome static friction, 35% of 10000) |
-| `POSITION_TOLERANCE` | 1.5° | Arrival tolerance |
+| `PI_KP_DEFAULT` | 500.0 | Proportional gain (bulk approach speed) |
+| `PI_KI_DEFAULT` | 7000.0 | Integral gain (friction break-away + steady-state null) |
+| `DEFAULT_MIN_PWM` | 3500 | Static-friction estimate; bounds the integral term (anti-windup). Configurable per node via the CONFIG frame. |
+| `POSITION_TOLERANCE` | 1.5° | Off-target band that arms stall detection |
 | `POSITION_ARRIVE_DEADBAND` | 0.3° | Arrival deadband |
+| `ARRIVE_SPEED_THRESH` | 0.1°/cycle | "Nearly stopped" gate for latching ARRIVED |
 
-**Startup phase (`app_config.h:72-77`)** — breaks static friction in two steps (`motor_controller.c`):
+> Bench-tune `Kp`/`Ki` to the mechanism: raise `Kp` if the approach is too slow, raise `Ki` if the final settle onto target is too soft, and set `min_pwm` (per node) to the PWM that just overcomes that unit's static friction.
 
-1. **Kick pulse**: for the first `STARTUP_KICK_MS=30 ms` (3 cycles) of each new target, apply `STARTUP_KICK_PWM=6000` high PWM (direction follows the PD output sign) to force past static friction.
-2. **Ramp-up**: after the kick, ramp from `STARTUP_INITIAL_PWM=2500`, adding `STARTUP_PWM_STEP=300` every 10 ms, taking the larger of this and the PD output, until `STARTUP_PHASE_MS=200` has elapsed and the startup phase exits.
-
-> The kick pulse spikes the current momentarily, so current protection is skipped during the startup phase (kick + ramp) to avoid false overcurrent/current-stall trips (see §9.2). The controller struct adds a `kick_counter` to count kick cycles.
+**Startup grace (`STARTUP_PHASE_MS=200 ms`)** — a new target sets `is_startup_phase` for up to 200 ms (cleared early once the shaft clearly moves). It **only suppresses stall/current-protection** while the integral builds the initial break-away torque; it does **not** shape the PWM, so motion stays continuous (see §9.2).
 
 ### 8.3 PWM generation
 
@@ -332,7 +331,7 @@ Decision (accumulated only outside the startup phase and while `|position error|
 
 - Overcurrent: ≥ `OVERCURRENT_LIMIT_MA`(1000 mA) for `OVERCURRENT_TRIP_MS`(200 ms).
 - Current stall: ≥ `STALL_CURRENT_LIMIT_MA`(800 mA) **and no net shaft progress**, for `STALL_CURRENT_TRIP_MS`(500 ms).
-- Active only **outside calibration and outside the startup phase** (the startup kick spikes current; `main.c` only re-anchors, never accumulates, during the startup phase).
+- Active only **outside calibration and outside the startup grace** (the motor draws near-stall break-away current while the PI integral winds up from rest; `main.c` only re-anchors, never accumulates, during the startup grace).
 
 The current stall also moved from a "per-cycle whole-degree compare" to **centi-degree net-progress** tracking: the angle is passed in centi-degrees (×100), and the shaft must accumulate `STALL_CURRENT_PROGRESS_CENTIDEG=20` (0.20°, ≈0.4°/s floor, above the MT6701 jitter of ~0.04°) to reset the anchor; otherwise it accumulates to `STALL_CURRENT_TRIP_MS` and is judged stalled.
 
@@ -491,7 +490,7 @@ SystemStateSet(STOPPED)
 4. if calibrating: CalibrationUpdate()     advance calibration state machine
 5. ControlProtectionUpdate(curMa, angleCenti)  overcurrent/current-stall (outside calib & startup; angle in centi-deg ×100)
 6. if fault: motor_ctrl_force_fault()
-7. motor_ctrl_update(&s_motor, nowAngle)   PD closed loop + net-progress stall + arrival decision
+7. motor_ctrl_update(&s_motor, nowAngle)   PI closed loop + net-progress stall + arrival decision
 8. if state changed: CanServiceSendFeedback()  feed back to master
 9. report timer hits report_ms → CanServiceSendFeedback()
 ```

@@ -1,7 +1,7 @@
 #include "can_service.h"
 #include "app_config.h"
 #include "board_driver.h"
-#include "sensor_mt6701.h"
+#include "angle_sensor.h"
 #include "adc_service.h"
 #include "system_state.h"
 #include "system_tick.h"
@@ -308,6 +308,17 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
         }
 
         targetId = rxMsg.data[1];
+        /* An unprovisioned node (id still NODE_ID_UNSET) must ignore all motor
+         * and config commands until the master assigns it an id. Because
+         * BROADCAST_ID == NODE_ID_UNSET == 0, a broadcast frame would otherwise
+         * satisfy the acceptance test below and be executed before enumeration
+         * (e.g. a broadcast CONTROL or CALIBRATE would drive/sweep an unassigned
+         * motor). The enum frames this node does need were already handled above
+         * by CanServiceHandleEnum(). */
+        if (NodeIdGet() == NODE_ID_UNSET)
+        {
+            continue;
+        }
         if ((targetId != NodeIdGet()) && (targetId != BROADCAST_ID))
         {
             continue;
@@ -344,9 +355,9 @@ bool CanServiceReceiveCommand(CanCommandFrame_t *cmd)
         /* posRaw 0..65535 spans the CALIBRATED travel, so full-scale commands
          * always mean full physical travel regardless of this unit's span. */
         posRaw = (uint16_t)(((uint16_t)rxMsg.data[2] << 8) | rxMsg.data[3]);
-        cmd->target_angle = Mt6701CalibMinDeg() +
+        cmd->target_angle = AngleSensorCalibMinDeg() +
                             ((float)posRaw / 65535.0f) *
-                            (Mt6701CalibMaxDeg() - Mt6701CalibMinDeg());
+                            (AngleSensorCalibMaxDeg() - AngleSensorCalibMinDeg());
         cmd->value = (int16_t)(((uint16_t)rxMsg.data[4] << 8) | rxMsg.data[5]);
     }
     else if (cmd->base_mode == CAN_CMD_CONFIG)
@@ -387,17 +398,17 @@ void CanServiceSendFeedback(const motor_ctrl_t *ctrl, uint8_t baseMode, uint8_t 
         s_subMode = ctrl->sub_mode;
     }
 
-    if (angle < Mt6701CalibMinDeg())
+    if (angle < AngleSensorCalibMinDeg())
     {
-        angle = Mt6701CalibMinDeg();
+        angle = AngleSensorCalibMinDeg();
     }
-    if (angle > Mt6701CalibMaxDeg())
+    if (angle > AngleSensorCalibMaxDeg())
     {
-        angle = Mt6701CalibMaxDeg();
+        angle = AngleSensorCalibMaxDeg();
     }
 
-    posRaw = (uint16_t)(((angle - Mt6701CalibMinDeg()) /
-                         (Mt6701CalibMaxDeg() - Mt6701CalibMinDeg())) * 65535.0f);
+    posRaw = (uint16_t)(((angle - AngleSensorCalibMinDeg()) /
+                         (AngleSensorCalibMaxDeg() - AngleSensorCalibMinDeg())) * 65535.0f);
 
     payload[0] = (uint8_t)((statusCode << 5) | ((s_subMode & 0x03U) << 2) | (baseMode & 0x03U));
     payload[1] = 0U;
