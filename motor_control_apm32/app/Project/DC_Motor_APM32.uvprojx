@@ -330,7 +330,7 @@
             <uGnu>1</uGnu>
             <useXO>0</useXO>
             <v6Lang>3</v6Lang>
-            <v6LangP>3</v6LangP>
+            <v6LangP>4</v6LangP>
             <vShortEn>1</vShortEn>
             <vShortWch>1</vShortWch>
             <v6Lto>0</v6Lto>
@@ -338,7 +338,7 @@
             <v6Rtti>0</v6Rtti>
             <VariousControls>
               <MiscControls></MiscControls>
-              <Define>APM32F103xB,USE_STDPERIPH_DRIVER,WITH_BOOTLOADER,TEST_BUILD,SENSOR_KTH5502</Define>
+              <Define>APM32F103xB,USE_STDPERIPH_DRIVER,WITH_BOOTLOADER,TEST_BUILD,MT6701</Define>
               <Undefine></Undefine>
               <IncludePath>..\Libraries\APM32F10x_StdPeriphDriver\inc;..\Include;..\Libraries\CMSIS\Include;..\Libraries\Device\Geehy\APM32F10x\Include;..\..\common</IncludePath>
             </VariousControls>

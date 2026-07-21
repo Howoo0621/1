@@ -45,13 +45,11 @@ set(CMAKE_CXX_FLAGS_INIT     "${COMMON_FLAGS} -std=gnu++17 -fno-exceptions -fno-
 set(CMAKE_ASM_FLAGS_INIT     "${MCU_FLAGS} -x assembler-with-cpp")
 
 # Newlib-nano keeps the image small; --specs=nosys.specs provides stub
-# syscalls (_close/_read/_write/...). `--no-warn-rwx-segments` quiets a
-# cosmetic warning about LOAD segments being RWX, normal on bare-metal
-# Cortex-M binaries that don't use an MMU.
+# syscalls (_close/_read/_write/...). Keep these flags compatible with the
+# project's GNU Arm 10.3 linker, which predates --no-warn-rwx-segments.
 set(CMAKE_EXE_LINKER_FLAGS_INIT
     "${MCU_FLAGS} --specs=nano.specs --specs=nosys.specs \
-     -Wl,--gc-sections -Wl,--print-memory-usage \
-     -Wl,--no-warn-rwx-segments")
+     -Wl,--gc-sections -Wl,--print-memory-usage")
 
 # Per-config optimisation.
 set(CMAKE_C_FLAGS_DEBUG_INIT          "-Og -g3")

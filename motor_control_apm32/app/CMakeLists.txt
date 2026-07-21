@@ -45,12 +45,21 @@ set(HSE_VALUE      "8000000U" CACHE STRING "External oscillator frequency in Hz"
 
 option(BUILD_TEST_FIRMWARE "Compile the UART1 debug shell for HIL testing" OFF)
 option(MT6701_DIAG "Build the sensor bring-up diagnostic (replaces the control loop)" OFF)
-option(SENSOR_KTH5502 "Use the KTH5502 I2C command-frame angle sensor instead of MT6701" OFF)
+option(SENSOR_KTH5502 "Use the KTH5502 I2C command-frame angle sensor" OFF)
+option(MT6701 "Use the MT6701 angle sensor" ON)
+option(HALLER_TEST "Stream Hall sensor CSV diagnostics" OFF)
 option(VOFA_STREAM "In sensor diagnostic mode, stream plain CSV values for VOFA" OFF)
 option(CAN_RAW_ECHO_DEBUG "Send a periodic raw CAN debug frame: ID 0x000 DLC 1 DATA 0x05 (bench debug only)" OFF)
 set(APM32_APP_VERSION_MAJOR "1" CACHE STRING "APM32 application firmware major version")
 set(APM32_APP_VERSION_MINOR "0" CACHE STRING "APM32 application firmware minor version")
 set(APM32_APP_VERSION_PATCH "0" CACHE STRING "APM32 application firmware patch version")
+
+if(SENSOR_KTH5502 AND MT6701)
+    message(FATAL_ERROR "Select exactly one sensor driver: SENSOR_KTH5502 or MT6701, not both")
+endif()
+if(NOT SENSOR_KTH5502 AND NOT MT6701)
+    message(FATAL_ERROR "Select exactly one sensor driver: SENSOR_KTH5502 or MT6701")
+endif()
 
 if(NOT EXISTS "${LINKER_SCRIPT}")
     message(FATAL_ERROR "Linker script not found: ${LINKER_SCRIPT}")
@@ -98,6 +107,8 @@ target_compile_definitions(${ELF_TARGET} PRIVATE
     $<$<BOOL:${WITH_BOOTLOADER}>:WITH_BOOTLOADER>
     $<$<BOOL:${MT6701_DIAG}>:MT6701_DIAG>
     $<$<BOOL:${SENSOR_KTH5502}>:SENSOR_KTH5502>
+    $<$<BOOL:${MT6701}>:MT6701>
+    $<$<BOOL:${HALLER_TEST}>:HALLER_TEST>
     $<$<BOOL:${VOFA_STREAM}>:VOFA_STREAM>
     $<$<BOOL:${CAN_RAW_ECHO_DEBUG}>:CAN_RAW_ECHO_DEBUG>
 )

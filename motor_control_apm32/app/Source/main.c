@@ -34,7 +34,7 @@ static uint8_t s_debugCmdIndex = 0U;
 
 #ifdef SENSOR_KTH5502
 #define SENSOR_RAW_FULL_SCALE BOARD_KTH5502_FULL_SCALE
-#else
+#elif defined(MT6701)
 #define SENSOR_RAW_FULL_SCALE 16384U
 #endif
 
@@ -155,7 +155,7 @@ static void DebugUartSendCommandSummary(const CanCommandFrame_t *cmd)
     DebugUartSendLineEnd();
 }
 
-#ifndef TEST_BUILD
+#ifndef HALLER_TEST
 static void DebugUartSendRuntimeStatus(float angle)
 {
     DebugUartSendString("RUN state=");
@@ -282,7 +282,7 @@ typedef enum
     CALIB_STATE_LOWER_SEARCH,
     CALIB_STATE_ZERO_SETTLE,
     CALIB_STATE_ZERO_SAMPLE,
-#else
+#elif defined(MT6701)
     CALIB_STATE_FORWARD_SETTLE,
     CALIB_STATE_FORWARD_SEARCH,
     CALIB_STATE_REVERSE_SETTLE,
@@ -306,7 +306,7 @@ static uint8_t s_calibReadFailureCount = 0U;
 static uint16_t s_calibSampleReference = 0U;
 static int32_t s_calibSampleDeltaSum = 0;
 static uint16_t s_calibSampleCount = 0U;
-#else
+#elif defined(MT6701)
 static uint16_t s_calibStableCount = 0U;
 static uint16_t s_calibForwardRawCount = 0U;
 static uint16_t s_calibReverseRawCount = 0U;
@@ -328,7 +328,7 @@ static const char *CalibStateToString(CalibrationState_t state)
         case CALIB_STATE_LOWER_SEARCH:   return "LOWER_SEARCH";
         case CALIB_STATE_ZERO_SETTLE:    return "ZERO_SETTLE";
         case CALIB_STATE_ZERO_SAMPLE:    return "ZERO_SAMPLE";
-#else
+#elif defined(MT6701)
         case CALIB_STATE_FORWARD_SETTLE: return "FWD_SETTLE";
         case CALIB_STATE_FORWARD_SEARCH: return "FWD_SEARCH";
         case CALIB_STATE_REVERSE_SETTLE: return "REV_SETTLE";
@@ -352,7 +352,7 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
     DebugUartSendUint(KTH5502_CALIB_NO_PROGRESS_WINDOWS);
     DebugUartSendString(" windowMove=");
     DebugUartSendInt(s_calibLastWindowMove);
-#else
+#elif defined(MT6701)
     DebugUartSendString(" stable=");
     DebugUartSendUint(s_calibStableCount);
     DebugUartSendString("/");
@@ -365,7 +365,7 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
                            (float)SENSOR_RAW_FULL_SCALE);
     DebugUartSendString(" lastRaw=");
     DebugUartSendUint(s_calibLastRaw);
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
     DebugUartSendString(" fwdRaw=");
     DebugUartSendUint(s_calibForwardRawCount);
     DebugUartSendString(" fwdDeg=");
@@ -374,7 +374,7 @@ static void DebugUartSendCalibStatus(uint16_t rawCount)
     DebugUartSendUint(s_calibReverseRawCount);
     DebugUartSendString(" revDeg=");
     DebugUartSendFloatX100(s_calibReverseDeg);
-#else
+#elif defined(SENSOR_KTH5502)
     DebugUartSendString(" samples=");
     DebugUartSendUint(s_calibSampleCount);
     DebugUartSendString("/");
@@ -390,7 +390,7 @@ static float RawCountToDeg(uint16_t rawCount)
     return ((float)rawCount * 360.0f) / (float)SENSOR_RAW_FULL_SCALE;
 }
 
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
 static float SignedRawSpanDeg(float rawFromDeg, float rawToDeg)
 {
     float delta = rawToDeg - rawFromDeg;
@@ -448,7 +448,7 @@ CalibrationStart(void)
     s_calibResult = 0U;
 #ifdef SENSOR_KTH5502
     s_calibReadFailureCount = 0U;
-#else
+#elif defined(MT6701)
     Mt6701ClearAngleMap();
 #endif
     if (Mt6701ReadAngleRaw(&rawCount) == 0U)
@@ -476,7 +476,7 @@ CalibrationStart(void)
     DebugUartSendInt(-CALIBRATION_PWM);
     DebugUartSendString(" raw=");
     DebugUartSendUint(rawCount);
-#else
+#elif defined(MT6701)
     s_calibForwardRawCount = rawCount;
     s_calibReverseRawCount = rawCount;
     s_calibForwardDeg = RawCountToDeg(rawCount);
@@ -507,7 +507,7 @@ uint8_t CalibrationGetResult(void)
 }
 #endif
 
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
 static uint8_t CalibrationRawIsStable(uint16_t rawCount)
 {
     uint16_t diff;
@@ -542,7 +542,7 @@ static uint8_t CalibrationRawIsStable(uint16_t rawCount)
 static void CalibrationUpdate(void)
 {
     uint16_t rawCount = 0U;
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
     float rawDeg;
     float spanDeg;
 #endif
@@ -577,7 +577,7 @@ static void CalibrationUpdate(void)
 #endif
 
     s_calibCycleCount++;
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
     if (s_calibCycleCount > CALIBRATION_MAX_CYCLES)
     {
         CalibrationFail();
@@ -704,7 +704,7 @@ static void CalibrationUpdate(void)
                 DebugUartSendLineEnd();
             }
             break;
-#else
+#elif defined(MT6701)
         case CALIB_STATE_FORWARD_SETTLE:
             if (s_calibCycleCount >= CALIBRATION_SETTLE_CYCLES)
             {
@@ -961,8 +961,8 @@ static void CheckAndReportSensorError(void)
     s_sensorErrorReported = reported ? 1U : 0U;
 }
 
-#ifndef TEST_BUILD
-static void DebugPrintMt6701Raw(void)
+#ifndef HALLER_TEST
+static void DebugPrintSensorRaw(void)
 {
     uint16_t rawCount = 0U;
     uint8_t ok;
@@ -970,7 +970,11 @@ static void DebugPrintMt6701Raw(void)
     ok = Mt6701ReadAngleRaw(&rawCount);
     if (ok != 0U)
     {
-        DebugUartSendString("sensor raw=");
+#ifdef SENSOR_KTH5502
+        DebugUartSendString("KTH5502 raw=");
+#elif defined(MT6701)
+        DebugUartSendString("MT6701 raw=");
+#endif
         DebugUartSendUint(rawCount);
         DebugUartSendString(" angle_x100=");
         DebugUartSendUint(((uint32_t)rawCount * 36000U) /
@@ -981,7 +985,11 @@ static void DebugPrintMt6701Raw(void)
     }
     else
     {
-        DebugUartSendString("sensor read_failed last_raw=");
+#ifdef SENSOR_KTH5502
+        DebugUartSendString("KTH5502 read_failed last_raw=");
+#elif defined(MT6701)
+        DebugUartSendString("MT6701 read_failed last_raw=");
+#endif
         DebugUartSendUint(Mt6701GetLastRawCount());
         DebugUartSendString(" err=");
         DebugUartSendUint(Mt6701GetErrorCount());
@@ -991,7 +999,7 @@ static void DebugPrintMt6701Raw(void)
 }
 #endif
 
-#ifdef TEST_BUILD
+#ifdef HALLER_TEST
 static void DebugUartSendSensorCsvHeader(void)
 {
     DebugUartSendString("raw,angle_deg,i2c_ok,err,crc,status");
@@ -1049,7 +1057,7 @@ static void RunControlLoop(void)
 
     nowAngle = motor_ctrl_get_angle();
 
-#ifdef TEST_BUILD
+#ifdef HALLER_TEST
     debugPrintTimer += CONTROL_LOOP_MS;
     if (debugPrintTimer >= SENSOR_CSV_PERIOD_MS)
     {
@@ -1060,7 +1068,7 @@ static void RunControlLoop(void)
     debugPrintTimer += CONTROL_LOOP_MS;
     if (debugPrintTimer >= 500U)
     {
-        DebugPrintMt6701Raw();
+        DebugPrintSensorRaw();
         DebugUartSendRuntimeStatus(nowAngle);
         debugPrintTimer = 0U;
     }
@@ -1179,10 +1187,10 @@ static void Mt6701DiagLoop(void)
     uint8_t count;
     uint8_t a;
 
-    DebugUartSendString("=== SENSOR DIAG (motor+CAN disabled) PB11=SDA PB10=SCL addr=");
+    DebugUartSendString("=== SENSOR DIAG (motor+CAN disabled) software I2C addr=");
 #ifdef SENSOR_KTH5502
     DebugUartSendString("0x6A KTH5502");
-#else
+#elif defined(MT6701)
     DebugUartSendString("0x06 MT6701");
 #endif
     DebugUartSendString(" ===");
@@ -1314,7 +1322,7 @@ int main(void)
             needBootCalib = 1U;
 #endif
         }
-#else
+#elif defined(MT6701)
         calib_storage_map_t map;
         if ((CalibStorageLoad(&map) != 0U) &&
             (map.mapped_min_deg == ANGLE_CALIB_MIN_DEG) &&
@@ -1351,6 +1359,8 @@ int main(void)
 
 #ifdef TEST_BUILD
     TestShellInit(&s_motor);
+#endif
+#ifdef HALLER_TEST
     DebugUartSendSensorCsvHeader();
 #endif
 

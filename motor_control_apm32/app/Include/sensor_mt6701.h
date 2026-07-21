@@ -1,6 +1,13 @@
 #ifndef SENSOR_MT6701_H
 #define SENSOR_MT6701_H
 
+#if defined(SENSOR_KTH5502) && defined(MT6701)
+#error "SENSOR_KTH5502 and MT6701 are mutually exclusive"
+#endif
+#if !defined(SENSOR_KTH5502) && !defined(MT6701)
+#error "Define exactly one sensor driver: SENSOR_KTH5502 or MT6701"
+#endif
+
 #include "apm32f10x.h"
 
 #define SENSOR_ANGLE_MODE_NONE 0U
@@ -32,7 +39,7 @@ uint8_t Mt6701GetLastReadOk(void);
 
 /* ---- Bring-up diagnostics (used by the MT6701_DIAG build) ---- */
 
-/* Sample the hardware I2C idle levels. bit0 = SDA (PB11), bit1 = SCL (PB10).
+/* Sample the configured software-I2C idle levels. bit0 = SDA, bit1 = SCL.
  * A healthy bus with pull-ups reads both = 1. */
 uint8_t Mt6701DebugIdleLines(void);
 

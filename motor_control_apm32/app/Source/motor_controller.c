@@ -141,7 +141,7 @@ float motor_ctrl_get_angle(void)
     {
         angle = ANGLE_CALIB_MIN_DEG;
     }
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
     if (angle > ANGLE_CALIB_MAX_DEG)
     {
         angle = ANGLE_CALIB_MAX_DEG;

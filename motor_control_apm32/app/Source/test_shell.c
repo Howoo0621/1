@@ -51,7 +51,7 @@
 
 #ifdef SENSOR_KTH5502
 #define TS_SENSOR_RAW_FULL_SCALE BOARD_KTH5502_FULL_SCALE
-#else
+#elif defined(MT6701)
 #define TS_SENSOR_RAW_FULL_SCALE 16384U
 #endif
 
@@ -132,7 +132,7 @@ static void ts_put_kv_i(const char *k, int32_t v)
     ts_putc(' '); ts_puts(k); ts_putc('='); ts_put_i32(v);
 }
 
-#ifndef SENSOR_KTH5502
+#ifdef MT6701
 static uint32_t ts_raw_deg_to_count(float raw_deg)
 {
     uint32_t raw;
@@ -294,7 +294,7 @@ static void cmd_hall(void)
     ts_put_kv_i("delta_raw", calib_ok ? Mt6701GetZeroDeltaCount() : 0);
     ts_put_kv_i("angle_x100", (int32_t)(angle * 100.0f));
     ts_reply_end();
-#else
+#elif defined(MT6701)
     float raw_at_lower_deg = Mt6701GetRawAtMinDeg();
     float raw_at_upper_deg = Mt6701GetRawAtMaxDeg();
 
