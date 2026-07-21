@@ -50,6 +50,10 @@ void gateway_can_health_check(void);
  */
 void gateway_broadcast_config(void);
 
+/** Schedule and advance post-OTA node recovery, CONFIG, and version checks. */
+void gateway_post_ota_schedule(uint8_t expected_mask, const char *region);
+void gateway_post_ota_tick(void);
+
 /**
  * @brief Update the motor queue scheduler: check the current motor status and start the next motor.
  *

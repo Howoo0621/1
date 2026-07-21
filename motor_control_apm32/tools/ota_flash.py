@@ -40,6 +40,7 @@ Notes:
 """
 import argparse
 import binascii
+import json
 import sys
 import time
 
@@ -92,6 +93,46 @@ def drain_json(ser, seconds: float):
         line = line.strip()
         if line:
             print("  master:", line.decode("utf-8", "replace"))
+
+
+def wait_for_region_result(ser, transfer_key: str, region: str, timeout: float = 16.0):
+    """Require both the OTA transfer result and its post-reset synchronization."""
+    deadline = time.time() + timeout
+    transfer_done = False
+    line_buf = bytearray()
+
+    while time.time() < deadline:
+        chunk = ser.read(256)
+        if not chunk:
+            continue
+        line_buf.extend(chunk)
+        while b"\n" in line_buf:
+            raw, _, remainder = line_buf.partition(b"\n")
+            line_buf = bytearray(remainder)
+            text = raw.strip().decode("utf-8", "replace")
+            if not text:
+                continue
+            print("  master:", text)
+            try:
+                event = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+
+            transfer_status = event.get(transfer_key)
+            if transfer_status == "error":
+                raise RuntimeError(f"master reported {transfer_key} failure: {text}")
+            if transfer_status == "done":
+                transfer_done = True
+
+            if event.get("ota_post_sync") == "error" and event.get("region") == region:
+                raise RuntimeError(f"post-OTA synchronization failed: {text}")
+            if event.get("ota_post_sync") == "done" and event.get("region") == region:
+                if not transfer_done:
+                    raise RuntimeError("post-OTA synchronization completed before transfer result")
+                return
+
+    missing = "transfer result and post-sync" if not transfer_done else "post-sync"
+    raise TimeoutError(f"timed out waiting for {region} {missing}")
 
 
 def xmodem_send(ser, image: bytes, abort_after_bytes: int = 0):
@@ -206,9 +247,16 @@ def flash_region(ser, prefix: str, node: int, image: bytes, label: str,
         drain_json(ser, 1.0)
         sys.exit(1)
 
-    # Master verifies CRC on the node, commits, and reports.
-    print("waiting for master result...")
-    drain_json(ser, 3.0)
+    # Master verifies CRC, waits for the reset node to re-enumerate, restores
+    # CONFIG, and verifies the running application version.
+    print("waiting for master transfer and post-sync results...")
+    transfer_key = "ota" if prefix == "OTA" else "otabl"
+    region = "app" if prefix == "OTA" else "bootloader"
+    try:
+        wait_for_region_result(ser, transfer_key, region)
+    except Exception as e:
+        print(f"POST-TRANSFER FAILED ({label}): {e}")
+        sys.exit(1)
 
 
 def read_bin(path: str, what: str) -> bytes:

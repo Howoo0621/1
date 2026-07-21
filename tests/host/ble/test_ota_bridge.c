@@ -203,6 +203,8 @@ static uint8_t  g_last_ping_node;
 static uint8_t  g_last_start_node;
 static bool     g_duplicate_responses;
 static uint8_t  g_present_mask;
+static uint8_t  g_post_sync_mask;
+static const char *g_post_sync_region;
 static char     g_last_msg[160];
 
 static void queue_can_response(const uint8_t *resp, uint8_t n)
@@ -292,6 +294,12 @@ uint8_t enum_manager_present_mask(void)
     return g_present_mask;
 }
 
+void gateway_post_ota_schedule(uint8_t expected_mask, const char *region)
+{
+    g_post_sync_mask = expected_mask;
+    g_post_sync_region = region;
+}
+
 void ble_message_send(const char *msg)
 {
     snprintf(g_last_msg, sizeof(g_last_msg), "%s", msg);
@@ -360,6 +368,8 @@ static void reset_world(uint32_t size)
     g_last_start_node = 0xEEu;
     g_duplicate_responses = false;
     g_present_mask = 0u;
+    g_post_sync_mask = 0u;
+    g_post_sync_region = NULL;
     g_last_msg[0] = '\0';
 
     s_img = g_img;
@@ -452,6 +462,14 @@ static void run_transfer_node_injected(uint32_t size, bool is_bl, unsigned comma
     CHECK(g_data_frames == expected_data_frames(size) + expected_data_frame_extra, msg);
     snprintf(msg, sizeof(msg), "%s: 'done' reported and OTA released", label);
     CHECK(strstr(g_last_msg, "done") != NULL && !ota_is_active(), msg);
+    uint8_t expected_post_sync_mask = (command_node == APP_BROADCAST_NODE)
+                                      ? (uint8_t)(1u << (TEST_NODE - 1u))
+                                      : (uint8_t)(1u << (command_node - 1u));
+    snprintf(msg, sizeof(msg), "%s: post-sync expected mask is correct", label);
+    CHECK(g_post_sync_mask == expected_post_sync_mask, msg);
+    snprintf(msg, sizeof(msg), "%s: post-sync region is correct", label);
+    CHECK(g_post_sync_region != NULL &&
+          strcmp(g_post_sync_region, is_bl ? "bootloader" : "app") == 0, msg);
     snprintf(msg, sizeof(msg), "%s: done message includes OTA masks", label);
     CHECK(command_node != APP_BROADCAST_NODE ||
           (strstr(g_last_msg, "expected") != NULL &&

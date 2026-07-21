@@ -250,6 +250,7 @@ void app_main(void)
 
         gateway_can_health_check();
         gateway_can_rx_handler();
+        gateway_post_ota_tick();
         gateway_update_motor_queue();
 
         hal_delay_ms(CONTROL_LOOP_MS);

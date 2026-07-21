@@ -20,13 +20,15 @@ from apm_ota_hil_common import (
     run_cmd,
     run_ota_flash,
     send_gateway_command,
+    wait_for_versions,
     version_failures,
 )
 
 
 def verify_node(port: str, node: int, fw: str, baud: int,
                 expected_uid: str | None = None) -> bool:
-    q = query_versions(port, nodes=[node], baud=baud, timeout=6.0)
+    q = wait_for_versions(port, fw, nodes=[node], baud=baud, timeout=15.0,
+                          query_timeout=4.0, stable_polls=1)
     failures = version_failures(q, fw, [node])
     if expected_uid:
         id_failures = identity_failures(q, {node: expected_uid}, require_present=True)
@@ -141,14 +143,21 @@ def main() -> int:
     ensure_target_identity(port, args.node, expected_uid, args.baud, "before bad CRC OTA")
     cp = run_ota_flash(port, node=args.node, app=bad_crc_bin,
                        extra=["--corrupt-end-crc"], check=False)
-    q_after_bad_crc = require_node_identity(
-        port, args.node, expected_uid, baud=args.baud, timeout=5.0,
-        context="after bad CRC OTA",
-    )
     if cp.returncode == 0:
         print("FAIL: corrupt CRC OTA unexpectedly succeeded")
         failures += 1
     elif baseline:
+        q_after_bad_crc = wait_for_versions(
+            port, baseline, nodes=[args.node], baud=args.baud,
+            timeout=20.0, query_timeout=4.0, stable_polls=1,
+        )
+        id_failures = identity_failures(
+            q_after_bad_crc, {args.node: expected_uid}, require_present=True)
+        if id_failures:
+            detail = "; ".join(id_failures)
+            raise SystemExit(
+                "after bad CRC OTA: target identity changed; aborting to avoid "
+                f"flashing the wrong board ({detail})")
         got = q_after_bad_crc.versions.get(args.node)
         if got != baseline:
             print(f"FAIL: bad CRC changed app version: baseline {baseline}, got {got}")

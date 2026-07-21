@@ -6,6 +6,7 @@
 #include "hal_ble.h"
 #include "ble_message.h"
 #include "enum_manager.h"
+#include "gateway.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -878,6 +879,8 @@ bool ota_try_handle_command(const char *line)
     s_ota_expected_mask = 0;
     s_ota_done_mask = 0;
     s_ota_ack_leader = 0;
+    gateway_post_ota_schedule(node == OTA_NODE_BROADCAST ? final_expected :
+                              (uint8_t)(1u << (node - 1u)), "app");
     s_ota_active = false;
     ble_message_send_fmt("{\"motor\":\"DC\",\"ota\":\"done\",\"id\":%u,\"expected\":%u,\"done\":%u,\"go_remaining\":%u}\n",
                          node, (unsigned)final_expected, (unsigned)final_done,
@@ -945,6 +948,7 @@ bool ota_try_handle_bootloader_command(const char *line)
     }
     ota_go();   /* node verifies the new boot vector and resets into it */
 
+    gateway_post_ota_schedule((uint8_t)(1u << (node - 1u)), "bootloader");
     s_ota_active = false;
     ble_message_send_fmt("{\"motor\":\"DC\",\"otabl\":\"done\",\"id\":%u}\n", node);
     return true;

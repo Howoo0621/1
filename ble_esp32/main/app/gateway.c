@@ -131,6 +131,34 @@ static volatile uint8_t s_calibration_finished_mask = 0;
 #define CALIBRATION_START_GRACE_MS 50U
 #define CALIBRATION_TIMEOUT_MS 30000U
 
+#define POST_OTA_REENUM_TIMEOUT_MS 8000U
+#define POST_OTA_CONFIG_REPEATS 3U
+#define POST_OTA_CONFIG_GAP_MS 75U
+#define POST_OTA_VERSION_WAIT_MS 2000U
+#define POST_OTA_VERSION_ATTEMPTS 2U
+
+typedef enum {
+    POST_OTA_IDLE = 0,
+    POST_OTA_WAIT_REENUM,
+    POST_OTA_SEND_CONFIG,
+    POST_OTA_WAIT_VERSION
+} post_ota_phase_t;
+
+typedef struct {
+    volatile post_ota_phase_t phase;
+    volatile uint8_t expected_mask;
+    volatile uint8_t reenum_seen_mask;
+    volatile uint8_t version_seen_mask;
+    uint8_t version_expected_mask;
+    uint8_t config_repeats;
+    uint8_t version_attempts;
+    bool send_failed;
+    uint32_t deadline_ms;
+    const char *region;
+} post_ota_state_t;
+
+static post_ota_state_t s_post_ota;
+
 static bool gateway_can_send_checked(uint32_t id, const uint8_t *data, uint8_t len,
                                      uint32_t timeout_ms, const char *context);
 static void gateway_clear_calib_progress(uint8_t motor_id);
@@ -142,6 +170,104 @@ static void gateway_emit_calibration_started_all(void);
 static void gateway_emit_calibrated(uint8_t motor_id, float reverse_raw, float forward_raw, float raw_span);
 static void handle_estop(void);
 static void handle_apm_version_query(const char *line);
+
+static bool gateway_post_ota_send_version_query(void)
+{
+    uint8_t data[8] = {0};
+    data[0] = 0x02;
+    data[1] = 0x00;
+    data[4] = CAN_CONFIG_CMD_REPORT_VERSION;
+    return gateway_can_send_checked(MASTER_CAN_ID, data, 8, 20, "post_ota_version_query");
+}
+
+static void gateway_post_ota_finish(void)
+{
+    uint8_t expected = s_post_ota.expected_mask;
+    uint8_t reenum_seen = s_post_ota.reenum_seen_mask & expected;
+    uint8_t missing = expected & (uint8_t)~reenum_seen;
+    uint8_t version_seen = s_post_ota.version_seen_mask & s_post_ota.version_expected_mask;
+    uint8_t version_missing = s_post_ota.version_expected_mask & (uint8_t)~version_seen;
+    bool ok = !s_post_ota.send_failed && missing == 0u && version_missing == 0u;
+
+    ble_message_send_fmt("{\"motor\":\"DC\",\"ota_post_sync\":\"%s\","
+                         "\"region\":\"%s\",\"expected\":%u,\"reenum_seen\":%u,"
+                         "\"missing\":%u,\"config_repeats\":%u,"
+                         "\"version_seen\":%u,\"version_missing\":%u}\n",
+                         ok ? "done" : "error", s_post_ota.region,
+                         (unsigned)expected, (unsigned)reenum_seen, (unsigned)missing,
+                         (unsigned)s_post_ota.config_repeats, (unsigned)version_seen,
+                         (unsigned)version_missing);
+    s_post_ota.phase = POST_OTA_IDLE;
+}
+
+void gateway_post_ota_schedule(uint8_t expected_mask, const char *region)
+{
+    s_post_ota.expected_mask = expected_mask;
+    s_post_ota.reenum_seen_mask = 0;
+    s_post_ota.version_seen_mask = 0;
+    s_post_ota.version_expected_mask = 0;
+    s_post_ota.config_repeats = 0;
+    s_post_ota.version_attempts = 0;
+    s_post_ota.send_failed = false;
+    s_post_ota.region = region;
+    s_post_ota.deadline_ms = hal_system_get_tick_ms() + POST_OTA_REENUM_TIMEOUT_MS;
+    s_post_ota.phase = POST_OTA_WAIT_REENUM;
+}
+
+void gateway_post_ota_tick(void)
+{
+    uint32_t now = hal_system_get_tick_ms();
+
+    if (s_post_ota.phase == POST_OTA_WAIT_REENUM) {
+        if ((s_post_ota.reenum_seen_mask & s_post_ota.expected_mask) == s_post_ota.expected_mask ||
+            (int32_t)(now - s_post_ota.deadline_ms) >= 0) {
+            s_post_ota.phase = POST_OTA_SEND_CONFIG;
+            s_post_ota.deadline_ms = now;
+        }
+    }
+
+    if (s_post_ota.phase == POST_OTA_SEND_CONFIG &&
+        (int32_t)(now - s_post_ota.deadline_ms) >= 0) {
+        system_config_t *cfg = config_mgr_get();
+        uint8_t data[8] = {0x02, 0x00, (uint8_t)(cfg->min_pwm >> 8),
+                           (uint8_t)cfg->min_pwm, 0, 0,
+                           (uint8_t)cfg->timeout_s, (uint8_t)cfg->report_s};
+        if (!gateway_can_send_checked(MASTER_CAN_ID, data, 8, 5, "post_ota_config")) {
+            s_post_ota.send_failed = true;
+        }
+        s_post_ota.config_repeats++;
+        if (s_post_ota.config_repeats < POST_OTA_CONFIG_REPEATS) {
+            s_post_ota.deadline_ms = now + POST_OTA_CONFIG_GAP_MS;
+        } else {
+            s_post_ota.version_expected_mask =
+                s_post_ota.expected_mask & s_post_ota.reenum_seen_mask;
+            s_post_ota.version_seen_mask = 0;
+            s_post_ota.version_attempts = 1;
+            if (!gateway_post_ota_send_version_query()) {
+                s_post_ota.send_failed = true;
+            }
+            s_post_ota.deadline_ms = now + POST_OTA_VERSION_WAIT_MS;
+            s_post_ota.phase = POST_OTA_WAIT_VERSION;
+        }
+    }
+
+    if (s_post_ota.phase == POST_OTA_WAIT_VERSION) {
+        if ((s_post_ota.version_seen_mask & s_post_ota.version_expected_mask) ==
+            s_post_ota.version_expected_mask) {
+            gateway_post_ota_finish();
+        } else if ((int32_t)(now - s_post_ota.deadline_ms) >= 0) {
+            if (s_post_ota.version_attempts < POST_OTA_VERSION_ATTEMPTS) {
+                s_post_ota.version_attempts++;
+                if (!gateway_post_ota_send_version_query()) {
+                    s_post_ota.send_failed = true;
+                }
+                s_post_ota.deadline_ms = now + POST_OTA_VERSION_WAIT_MS;
+            } else {
+                gateway_post_ota_finish();
+            }
+        }
+    }
+}
 
 static float gateway_unpack_u16_x100(const uint8_t *bytes)
 {
@@ -310,6 +436,7 @@ static bool gateway_can_send_checked(uint32_t id, const uint8_t *data, uint8_t l
  */
 void gateway_init(void)
 {
+    memset(&s_post_ota, 0, sizeof(s_post_ota));
     last_valid_timestamp = 0;
     current_motor_index = -1;
     motor_wait_timeout = 0;
@@ -450,6 +577,10 @@ void gateway_can_rx_handler(void)
                             ((uint32_t)data[7] << 16);
             }
             enum_manager_on_ack(data[0], uid, wait_tick);
+            if (s_post_ota.phase == POST_OTA_WAIT_REENUM &&
+                data[0] >= 1 && data[0] <= MOTOR_TOTAL_COUNT) {
+                s_post_ota.reenum_seen_mask |= (uint8_t)(1u << (data[0] - 1u));
+            }
             continue;
         }
 
@@ -468,6 +599,9 @@ void gateway_can_rx_handler(void)
         if (id >= (CAN_MOTOR_ID_BASE + 1) && id <= (CAN_MOTOR_ID_BASE + MOTOR_TOTAL_COUNT)) {
             uint8_t motor_id = (uint8_t)(id - CAN_MOTOR_ID_BASE);
             if (len >= 4 && data[0] == CAN_EVENT_CMD_APP_VERSION) {
+                if (s_post_ota.phase == POST_OTA_WAIT_VERSION) {
+                    s_post_ota.version_seen_mask |= (uint8_t)(1u << (motor_id - 1u));
+                }
                 uint8_t with_bootloader = (len >= 5) ? data[4] : 0;
                 uint8_t test_build = (len >= 6) ? data[5] : 0;
                 ble_message_send_fmt("{\"motor\":\"DC\", \"id\":%u, "
