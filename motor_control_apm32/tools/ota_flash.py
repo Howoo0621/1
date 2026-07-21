@@ -170,6 +170,7 @@ def xmodem_send(ser, image: bytes, abort_after_bytes: int = 0):
 
 
 BOOT_REGION_SIZE = 16 * 1024   # bootloader region; an OTABL image must fit it
+APP_SLOT_SIZE = 54 * 1024      # active/staging slot size in the v3 layout
 NODE_MIN = 1
 NODE_MAX = 6
 APP_BROADCAST_NODE = 255
@@ -250,6 +251,9 @@ def main():
 
     app_image = read_bin(app_path, "application") if app_path else None
     boot_image = read_bin(boot_path, "bootloader") if boot_path else None
+    if app_image is not None and len(app_image) > APP_SLOT_SIZE:
+        sys.exit(f"application image is {len(app_image)} bytes, exceeds the "
+                 f"{APP_SLOT_SIZE}-byte staging slot")
     if boot_image is not None and len(boot_image) > BOOT_REGION_SIZE:
         sys.exit(f"bootloader image is {len(boot_image)} bytes, exceeds the "
                  f"{BOOT_REGION_SIZE}-byte boot region")

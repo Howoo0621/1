@@ -11,7 +11,9 @@
  *
  * Flash layout assumed on the APM32F103CB (128 KB):
  *   0x08000000  bootloader   (16 KB, this protocol's receiver)
- *   0x08004000  application  (111 KB, the image transferred over CAN)
+ *   0x08004000  active app   (54 KB, currently booted image)
+ *   0x08011800  staging app  (54 KB, image transferred over CAN)
+ *   0x0801F000  OTA metadata (3 KB, commit record)
  *   0x0801FC00  calibration  (last 1 KB page, preserved across updates)
  */
 #ifndef OTA_PROTOCOL_H
@@ -49,7 +51,7 @@ extern "C" {
 #define OTA_ERR_CRC      4u  /* final CRC mismatch                            */
 #define OTA_ERR_STATE    5u  /* opcode invalid in the current state           */
 
-#define OTA_BL_VERSION   2u
+#define OTA_BL_VERSION   3u
 #define OTA_NODE_BROADCAST 0xFFu
 
 /*

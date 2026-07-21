@@ -11,7 +11,7 @@
     "IDF_TARGET": "esp32c3",
     "IDF_COMPONENT_MANAGER": "0"
   },
-  "idf.portWin": "COM34",
+  "idf.portWin": "COM25",
   "idf.flashType": "UART",
   "clangd.path": "C:\\Espressif\\tools\\esp-clang\\esp-20.1.1_20250829\\esp-clang\\bin\\clangd.exe",
   "clangd.arguments": [

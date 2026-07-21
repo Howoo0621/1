@@ -15,6 +15,10 @@ from apm_ota_hil_common import (
     APP_CAPACITY,
     CALIB_BASE,
     CALIB_SIZE,
+    OTA_META_BASE,
+    OTA_META_SIZE,
+    STAGING_BASE,
+    STAGING_CAPACITY,
     calib_record_valid,
     dump_flash,
     find_openocd,
@@ -27,16 +31,16 @@ from apm_ota_hil_common import (
 )
 
 
-def validate_app_dump(app_dump: bytes, app_image: bytes) -> list[str]:
+def validate_slot_dump(slot_name: str, app_dump: bytes, app_image: bytes) -> list[str]:
     failures = []
     if len(app_image) > APP_CAPACITY:
         failures.append(f"app image too large: {len(app_image)} > {APP_CAPACITY}")
         return failures
     if app_dump[:len(app_image)] != app_image:
-        failures.append("dumped app prefix does not match app bin")
+        failures.append(f"dumped {slot_name} prefix does not match app bin")
     tail = app_dump[len(app_image):]
     if any(b != 0xFF for b in tail):
-        failures.append("app region after image is not erased 0xFF")
+        failures.append(f"{slot_name} after image is not erased 0xFF")
     return failures
 
 
@@ -106,13 +110,20 @@ def main() -> int:
                 context=f"after overwrite/calib iteration {idx + 1}",
             )
             app_dump = dump_root / f"iter{idx + 1}_app.bin"
+            staging_dump = dump_root / f"iter{idx + 1}_staging.bin"
+            meta_dump = dump_root / f"iter{idx + 1}_metadata.bin"
             calib_dump = dump_root / f"iter{idx + 1}_calib.bin"
             dump_flash(openocd, [
                 (app_dump, APP_BASE, APP_CAPACITY),
+                (staging_dump, STAGING_BASE, STAGING_CAPACITY),
+                (meta_dump, OTA_META_BASE, OTA_META_SIZE),
                 (calib_dump, CALIB_BASE, CALIB_SIZE),
             ])
 
-            app_failures = validate_app_dump(app_dump.read_bytes(), app_image)
+            app_failures = validate_slot_dump("active slot", app_dump.read_bytes(), app_image)
+            app_failures += validate_slot_dump("staging slot", staging_dump.read_bytes(), app_image)
+            if any(byte != 0xFF for byte in meta_dump.read_bytes()):
+                app_failures.append("OTA metadata is not erased after successful commit")
             for item in app_failures:
                 print("FAIL:", item)
             failures += len(app_failures)
@@ -137,7 +148,7 @@ def main() -> int:
                 if id_failures:
                     return 1
             if not app_failures and calib_page == baseline_calib:
-                print("OK: app dump matches bin, app tail erased, calibration preserved")
+                print("OK: active/staging match, slot tails and metadata erased, calibration preserved")
 
         print("\n=== summary ===")
         print(f"failures: {failures}")

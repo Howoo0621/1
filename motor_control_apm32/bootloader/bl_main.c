@@ -42,6 +42,17 @@ extern void SystemClockConfig(void);   /* system_apm32f10x.c */
 
 #define BL_LISTEN_WINDOW_MS 300U
 #define BL_BROADCAST_RESP_SLOT_MS 6U
+#define OTA_META_MAGIC 0x4F544132UL /* "OTA2" */
+#define OTA_META_PENDING 1UL
+
+typedef struct
+{
+    uint32_t magic;
+    uint32_t state;
+    uint32_t image_size;
+    uint32_t image_crc;
+    uint32_t record_crc;
+} ota_meta_t;
 
 /* ---------------------------------------------------------------- */
 /* Millisecond time base (polled SysTick, no interrupts)            */
@@ -132,7 +143,7 @@ static int bl_flash_erase(void *ctx)
 
     (void)ctx;
     FMC_Unlock();
-    for (addr = OTA_APP_BASE; addr < OTA_APP_END; addr += OTA_FLASH_PAGE)
+    for (addr = OTA_STAGING_BASE; addr < OTA_STAGING_END; addr += OTA_FLASH_PAGE)
     {
         if (FMC_ErasePage(addr) != FMC_STATUS_COMPLETE)
         {
@@ -155,7 +166,7 @@ static int bl_flash_write(void *ctx, uint32_t offset, const uint8_t *data, uint3
     {
         uint32_t word = (uint32_t)data[i] | ((uint32_t)data[i + 1U] << 8) |
                         ((uint32_t)data[i + 2U] << 16) | ((uint32_t)data[i + 3U] << 24);
-        if (FMC_ProgramWord(OTA_APP_BASE + offset + i, word) != FMC_STATUS_COMPLETE)
+        if (FMC_ProgramWord(OTA_STAGING_BASE + offset + i, word) != FMC_STATUS_COMPLETE)
         {
             rc = -1;
             break;
@@ -163,6 +174,119 @@ static int bl_flash_write(void *ctx, uint32_t offset, const uint8_t *data, uint3
     }
     FMC_Lock();
     return rc;
+}
+
+static uint32_t bl_crc_flash(uint32_t address, uint32_t size)
+{
+    uint32_t crc = ota_crc32_init();
+    uint32_t offset;
+
+    for (offset = 0U; offset < size; offset++)
+    {
+        uint8_t byte = *(volatile uint8_t *)(address + offset);
+        crc = ota_crc32_update(crc, &byte, 1U);
+    }
+    return ota_crc32_final(crc);
+}
+
+static uint32_t bl_meta_crc(const ota_meta_t *meta)
+{
+    return ota_crc32_final(ota_crc32_update(ota_crc32_init(),
+        (const uint8_t *)&meta->state, 3U * sizeof(uint32_t)));
+}
+
+static int bl_meta_read(ota_meta_t *meta)
+{
+    memcpy(meta, (const void *)OTA_META_BASE, sizeof(*meta));
+    return (meta->magic == OTA_META_MAGIC &&
+            meta->state == OTA_META_PENDING &&
+            meta->image_size > 0U && meta->image_size <= OTA_APP_CAPACITY &&
+            meta->record_crc == bl_meta_crc(meta)) ? 1 : 0;
+}
+
+static int bl_meta_erase(void)
+{
+    uint32_t addr;
+    int rc = 0;
+
+    FMC_Unlock();
+    for (addr = OTA_META_BASE; addr < OTA_CALIB_BASE; addr += OTA_FLASH_PAGE)
+    {
+        if (FMC_ErasePage(addr) != FMC_STATUS_COMPLETE) { rc = -1; break; }
+    }
+    FMC_Lock();
+    return rc;
+}
+
+static int bl_meta_write_pending(uint32_t size, uint32_t image_crc)
+{
+    ota_meta_t meta;
+    const uint32_t *words = (const uint32_t *)&meta;
+    uint32_t i;
+    int rc = 0;
+
+    meta.magic = OTA_META_MAGIC;
+    meta.state = OTA_META_PENDING;
+    meta.image_size = size;
+    meta.image_crc = image_crc;
+    meta.record_crc = bl_meta_crc(&meta);
+
+    if (bl_meta_erase() != 0) { return -1; }
+    FMC_Unlock();
+    /* Commit marker is programmed last, so a torn metadata write is ignored. */
+    for (i = 1U; i < sizeof(meta) / sizeof(uint32_t); i++)
+    {
+        if (FMC_ProgramWord(OTA_META_BASE + i * 4U, words[i]) != FMC_STATUS_COMPLETE)
+        { rc = -1; break; }
+    }
+    if (rc == 0 && FMC_ProgramWord(OTA_META_BASE, words[0]) != FMC_STATUS_COMPLETE)
+    { rc = -1; }
+    FMC_Lock();
+    return rc;
+}
+
+static int bl_image_vector_valid(uint32_t image_base)
+{
+    uint32_t sp = *(volatile uint32_t *)image_base;
+    uint32_t pc = *(volatile uint32_t *)(image_base + 4U);
+
+    if ((sp < 0x20000000UL) || (sp > 0x20005000UL)) { return 0; }
+    if ((pc < OTA_APP_BASE) || (pc >= OTA_APP_END)) { return 0; }
+    return ((pc & 1UL) != 0UL) ? 1 : 0;
+}
+
+static int bl_stage_verified(uint32_t size, uint32_t image_crc)
+{
+    return bl_image_vector_valid(OTA_STAGING_BASE) &&
+           bl_crc_flash(OTA_STAGING_BASE, size) == image_crc;
+}
+
+static int bl_commit_staging(const ota_meta_t *meta)
+{
+    uint32_t addr;
+    uint32_t offset;
+    int rc = 0;
+
+    if (!bl_stage_verified(meta->image_size, meta->image_crc)) { return -1; }
+
+    FMC_Unlock();
+    for (addr = OTA_APP_BASE; addr < OTA_APP_END; addr += OTA_FLASH_PAGE)
+    {
+        if (FMC_ErasePage(addr) != FMC_STATUS_COMPLETE) { rc = -1; break; }
+    }
+    for (offset = 0U; rc == 0 && offset < meta->image_size; offset += 4U)
+    {
+        uint32_t word = *(volatile uint32_t *)(OTA_STAGING_BASE + offset);
+        if (FMC_ProgramWord(OTA_APP_BASE + offset, word) != FMC_STATUS_COMPLETE)
+        { rc = -1; }
+    }
+    FMC_Lock();
+
+    if (rc != 0 || !bl_image_vector_valid(OTA_APP_BASE) ||
+        bl_crc_flash(OTA_APP_BASE, meta->image_size) != meta->image_crc)
+    { return -1; }
+
+    return bl_meta_erase();
 }
 
 /* ---------------------------------------------------------------- */
@@ -224,13 +348,7 @@ static int bl_can_recv(uint8_t *data, uint8_t *len)
 /* ---------------------------------------------------------------- */
 static int app_is_valid(void)
 {
-    uint32_t sp = *(volatile uint32_t *)OTA_APP_BASE;
-    uint32_t pc = *(volatile uint32_t *)(OTA_APP_BASE + 4U);
-
-    if ((sp < 0x20000000UL) || (sp > 0x20005000UL)) { return 0; }
-    if ((pc < OTA_APP_BASE) || (pc >= OTA_APP_END)) { return 0; }
-    if ((pc & 1UL) == 0UL) { return 0; }   /* Thumb bit must be set */
-    return 1;
+    return bl_image_vector_valid(OTA_APP_BASE);
 }
 
 static void jump_to_app(void)
@@ -305,6 +423,7 @@ int main(void)
     int valid;
     int auto_jump;
     int engaged = 0;
+    int commit_failed = 0;
     uint32_t deadline;
     uint32_t led_next = 0U;
     uint8_t led_on = 0U;
@@ -315,11 +434,28 @@ int main(void)
     BoardGpioInit();      /* CAN pins + LED + drv pins (harmless here) */
     BoardCanInit();       /* 50 kbps, accept-all filter -> FIFO0       */
     bl_uart_init();
-    bl_puts("\r\nBL v1 (CAN OTA, dbg)\r\n");
+    bl_puts("\r\nBL v3 (CAN OTA, staging)\r\n");
+
+    {
+        ota_meta_t pending;
+        if (bl_meta_read(&pending))
+        {
+            bl_puts("BL: pending staged image, committing\r\n");
+            if (bl_commit_staging(&pending) == 0)
+            {
+                bl_puts("BL: staged image committed\r\n");
+            }
+            else
+            {
+                bl_puts("BL: staged commit failed, waiting for OTA\r\n");
+                commit_failed = 1;
+            }
+        }
+    }
 
     force = bkp_force_update_and_clear();
     valid = app_is_valid();
-    auto_jump = (!force && valid);
+    auto_jump = (!force && valid && !commit_failed);
 
     if (force)      { bl_puts("BL: forced by app\r\n"); }
     else if (valid) { bl_puts("BL: app valid, listening\r\n"); }
@@ -348,7 +484,44 @@ int main(void)
         {
             uint8_t resp[8];
             int jump = 0;
+            int return_to_active = 0;
             uint8_t n = ota_handle_frame(&ctx, req, rlen, resp, &jump);
+
+            if ((n >= 1U) && (resp[0] == OTA_ST_DONE))
+            {
+                uint32_t image_crc = ota_crc32_final(ctx.crc);
+                if (!bl_stage_verified(ctx.img_size, image_crc) ||
+                    bl_meta_write_pending(ctx.img_size, image_crc) != 0)
+                {
+                    resp[0] = OTA_ST_NAK;
+                    resp[1] = OTA_OP_END;
+                    resp[2] = OTA_ERR_FLASH;
+                    resp[3] = ctx.exp_seq;
+                    resp[4] = ctx.my_node;
+                    n = 5U;
+                    jump = 0;
+                }
+            }
+            if (jump != 0)
+            {
+                ota_meta_t pending;
+                if (!bl_meta_read(&pending) || bl_commit_staging(&pending) != 0)
+                {
+                    resp[0] = OTA_ST_NAK;
+                    resp[1] = OTA_OP_GO;
+                    resp[2] = OTA_ERR_FLASH;
+                    resp[3] = ctx.exp_seq;
+                    resp[4] = ctx.my_node;
+                    n = 5U;
+                    jump = 0;
+                }
+            }
+            if ((n >= 3U) && (resp[0] == OTA_ST_NAK) &&
+                (resp[1] == OTA_OP_END) &&
+                app_is_valid())
+            {
+                return_to_active = 1;
+            }
 
             engaged = 1;            /* committed to OTA; never auto-jump now */
             if (n != 0U) { bl_can_send_ota_resp(&ctx, resp, n); }
@@ -386,7 +559,11 @@ int main(void)
                 bl_puts("\r\n");
             }
 
-            if (jump != 0) { jump_to_app(); }
+            if (jump != 0 || return_to_active)
+            {
+                bl_delay_ms(5U);
+                jump_to_app();
+            }
         }
         else if (auto_jump && !engaged && (bl_millis() >= deadline))
         {

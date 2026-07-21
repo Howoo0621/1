@@ -20,7 +20,7 @@
 /* ------------------------------------------------------------------ */
 /* RAM-backed flash backend                                            */
 /* ------------------------------------------------------------------ */
-#define APP_CAPACITY (111u * 1024u)
+#define APP_CAPACITY (54u * 1024u)
 
 typedef struct {
     uint8_t  mem[APP_CAPACITY];
@@ -268,6 +268,18 @@ int main(void)
         uint8_t rl = feed(&ctx, req, 5, resp, &jump);
         CHECK(rl == 4 && resp[0] == OTA_ST_NAK && resp[2] == OTA_ERR_CRC, "bad CRC at END NAKed");
         CHECK(ctx.state == OTA_STATE_ERROR, "state ERROR after bad CRC");
+
+        /* A failed image must require a fresh START. START is also what erases
+         * the staging slot before the clean retransmission. */
+        req[0] = OTA_OP_DATA; req[1] = 0;
+        uint8_t stale_rl = feed(&ctx, req, 2, resp, &jump);
+        CHECK(stale_rl == 4 && resp[0] == OTA_ST_NAK && resp[2] == OTA_ERR_STATE,
+              "DATA after bad CRC rejected until fresh START");
+        req[0]=OTA_OP_START; req[1]=2; req[2]=size; req[3]=req[4]=req[5]=0;
+        CHECK(feed(&ctx, req, 6, resp, &jump) == 3 && resp[0] == OTA_ST_ACK,
+              "fresh START accepted after bad CRC");
+        CHECK(flash.erased == 1 && ctx.recv == 0 && ctx.exp_seq == 0,
+              "fresh START resets staging receive state");
     }
 
     /* --- 8. PING -> PONG with node + version + state --- */

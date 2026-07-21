@@ -3,22 +3,17 @@
  *
  * @brief      Linker script for the APM32F103xB application when it runs
  *             behind the 16 KB CAN bootloader. Flash window starts at
- *             0x08004000 and ends before the 1 KB calibration page at
- *             0x0801FC00, so calibration survives application updates.
- *             The node id is no longer stored in flash (it is re-enumerated
- *             every power-on), so the page that used to sit at 0x0801F800 is
- *             now part of the application window.
+ *             0x08004000 and occupies the 54 KB active slot. The staging
+ *             slot, OTA metadata, and calibration pages live above it.
  *             The application sets SCB->VTOR = 0x08004000 at startup.
  *             Derived from the vendor apm32f103xb_flash.ld.
  */
 
 ENTRY(Reset_Handler)
 
-/* Application flash window: 0x08004000 .. 0x0801FBFF (111 KB).
- * 0x0801FC00 is reserved for the 1 KB calibration page, which sits above the
- * app window so it survives app updates. */
+/* Active application slot: 0x08004000 .. 0x080117FF (54 KB). */
 _rom_base = 0x8004000;
-_rom_size = 0x0001BC00;
+_rom_size = 0x0000D800;
 
 _ram_base = 0x20000000;
 _ram_size = 0x00005000;
