@@ -1308,3 +1308,9 @@ void gateway_process_line(const char *line)
         execute_gateway_commands(ts, a1, a2, a3, a4, a5, a6, limit);
     }
 }
+
+void gateway_estop(void)
+{
+    handle_estop();  
+    ble_message_send("{\"motor\":\"DC\",\"status\":\"estop\",\"msg\":\"Emergency stop triggered\"}n");
+}

@@ -84,3 +84,21 @@ void gateway_start_calibration(void);
  * @return true while calibration is pending or active, false otherwise.
  */
 bool gateway_is_calibrating(void);
+
+
+
+/**
+ * @brief Trigger an emergency stop (E-STOP) on all connected motor nodes.
+ *
+ * This function sends a broadcast emergency stop command to all nodes on the
+ * CAN bus. Upon receiving this command, each motor controller will immediately
+ * halt all motion and enter a safe state. This is a critical safety function
+ * intended for use in emergency situations or when a fatal error is detected.
+ *
+ * @note This is a one-way command; nodes do not acknowledge receipt.
+ *       Use with caution as it overrides all active motion commands.
+ *
+ * @param None.
+ * @return None.
+ */
+void gateway_estop(void);

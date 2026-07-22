@@ -31,6 +31,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <gateway.h>
 
 static const char *TAG = "HAL_BLE";
 
@@ -185,6 +186,7 @@ static int ble_gap_event_handler(struct ble_gap_event *event, void *arg)
             break;
 
         case BLE_GAP_EVENT_DISCONNECT:
+            gateway_estop();
             ESP_LOGI(TAG, "BLE disconnected: reason=%d", event->disconnect.reason);
             xSemaphoreTake(g_ble_mutex, portMAX_DELAY);
             g_ble_disconnect_count++;
