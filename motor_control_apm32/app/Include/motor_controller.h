@@ -15,6 +15,9 @@ typedef struct
     uint8_t status_code;
     float target_angle;
     float ideal_angle;
+    float p_term;
+    float d_term;
+    float unclamped_pwm;
     int16_t set_speed;
     int16_t actual_pwm;
 
@@ -24,12 +27,8 @@ typedef struct
     int min_pwm;
     int timeout_ms;
 
-    uint16_t startup_counter;
-    uint16_t kick_counter;
-    bool is_startup_phase;
     float last_angle;
-    float profile_angle;
-    float profile_velocity;
+    bool is_correction;
     bool fault_latched;
     uint8_t fault_reason;
 
@@ -48,7 +47,7 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
                            float angle_deg, int16_t speed_or_time);
 void motor_ctrl_emergency_stop(motor_ctrl_t *ctrl);
 /* Latch a protection fault (stops the motor, status -> ERROR). Used by the
- * current-based protection in the main loop. Cleared by a new target or
+ * overcurrent protection in the main loop. Cleared by a new target or
  * emergency stop, like the internal stall/timeout faults. */
 void motor_ctrl_force_fault(motor_ctrl_t *ctrl, uint8_t reason);
 

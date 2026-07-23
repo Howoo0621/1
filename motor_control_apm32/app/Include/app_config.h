@@ -88,26 +88,17 @@
 
 #define POSITION_TOLERANCE 1.5f
 #define POSITION_ARRIVE_DEADBAND 0.3f
+#define POSITION_REENGAGE_DEADBAND 0.8f
 #define PD_KP_DEFAULT 500.0f
 #define PD_KD_DEFAULT 50.0f
-#define TRAJ_MAX_VEL_DPS 120.0f
-#define TRAJ_MAX_ACCEL_DPS2 360.0f
-#define TRAJ_VEL_FF_GAIN 8.0f
-#define STARTUP_INITIAL_PWM 2500
-#define STARTUP_PHASE_MS 200U
-#define STARTUP_PWM_STEP 300
-#define STARTUP_KICK_PWM 6000
-#define STARTUP_KICK_MS 30U
+#define POSITION_PWM_RAMP_STEP 500
+#define POSITION_CORRECTION_START_PWM 500
 #define STALL_DETECT_CYCLES 300U
-#define STALL_DETECT_CYCLES_STARTUP 450U
-#define STALL_SPEED_THRESH 0.2f
-#define STALL_SPEED_THRESH_STARTUP 0.1f
 /* Minimum net shaft headway (deg) that must accumulate within STALL_DETECT_CYCLES
  * before a stall is declared. The detector tracks PROGRESS, not per-cycle speed,
  * so a slow-but-moving command (e.g. breaking static friction off a calibration
  * end stop) does not false-trip; only a shaft truly frozen against a jam does. */
 #define STALL_PROGRESS_DEG 0.5f
-#define ARRIVE_SPEED_THRESH 0.1f
 #define SENSOR_ERROR_THRESHOLD 3U
 #define LED_BLINK_DURATION 5U
 
@@ -150,7 +141,7 @@
 #define MOTOR_FAULT_SENSOR 3U
 #define MOTOR_FAULT_OVERCURRENT 4U
 
-/* Current-based protection thresholds (hardware spec V1.4).
+/* Hard overcurrent protection (hardware spec V1.4).
  * HARDWARE FINDING (2026-06): on this worm motor the running/accelerating
  * current (peaks <0.8 A) overlaps the stall current (~0.7-0.8 A), so there is
  * no threshold that trips on a true stall yet stays clear of normal motion:
@@ -158,26 +149,10 @@
  *     a held-rotor stall draws only ~0.7 A so the current path never arms; the
  *     angle-frozen stall in motor_controller.c (~2 s) is what actually trips.
  *   - 500 mA stall -> false-trips during normal moves.
- * Conclusion: the angle-frozen stall is the primary protection; these current
- * limits act as a coarse overcurrent backstop only. Kept at the spec values. */
+ * Directional angle progress is the primary stall detector. Current sensing
+ * remains only as a coarse hard-overcurrent backstop. */
 #define OVERCURRENT_LIMIT_MA 1000U
 #define OVERCURRENT_TRIP_MS 200U
-#define STALL_CURRENT_LIMIT_MA 800U
-#define STALL_CURRENT_TRIP_MS 500U
-/* Net shaft headway (CENTI-degrees) the current-based stall must see within
- * STALL_CURRENT_TRIP_MS or it declares a jam. 0.20 deg over 500 ms = a ~0.4 deg/s
- * floor: comfortably above MT6701 jitter (~0.04 deg) so a real jam is caught, yet
- * low enough that any genuine movement clears it (no false stall on slow starts). */
-#define STALL_CURRENT_PROGRESS_CENTIDEG 20U
-/* Grace window (ms) after every motion command during which the current-based
- * stall detector only re-anchors and never accumulates. A motor restarting from
- * standstill — typically right after a stall fault was cleared by a new command
- * — draws near-stall current while breaking away, and must not be re-tripped by
- * the stale window of the jam it is recovering from. Mirrors the controller's
- * STARTUP_PHASE_MS startup grace; a jam that persists still trips
- * STALL_CURRENT_TRIP_MS after the grace ends (worst case 800 ms post-command). */
-#define STALL_RECOVERY_GRACE_MS 300U
-
 #define SUB_MODE_SPEED 0U
 #define SUB_MODE_POSITION 1U
 #define SUB_MODE_TIMED 2U

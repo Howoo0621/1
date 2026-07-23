@@ -33,68 +33,14 @@ static void motor_ctrl_enter_fault(motor_ctrl_t *ctrl, float safe_angle, uint8_t
     ctrl->status_code = MOTOR_STATUS_ERROR;
     ctrl->target_angle = safe_angle;
     ctrl->ideal_angle = safe_angle;
-    ctrl->profile_angle = safe_angle;
-    ctrl->profile_velocity = 0.0f;
-    ctrl->is_startup_phase = false;
+    ctrl->p_term = 0.0f;
+    ctrl->d_term = 0.0f;
+    ctrl->unclamped_pwm = 0.0f;
+    ctrl->is_correction = false;
     ctrl->stall_counter = 0U;
     ctrl->stall_anchor_angle = safe_angle;
     ctrl->fault_latched = true;
     ctrl->fault_reason = reason;
-}
-
-static void motor_ctrl_reset_profile(motor_ctrl_t *ctrl, float current_angle)
-{
-    ctrl->profile_angle = current_angle;
-    ctrl->profile_velocity = 0.0f;
-    ctrl->ideal_angle = current_angle;
-}
-
-static void motor_ctrl_update_profile(motor_ctrl_t *ctrl)
-{
-    float dt = (float)CONTROL_LOOP_MS / 1000.0f;
-    float remaining = ctrl->target_angle - ctrl->profile_angle;
-    float direction = (remaining >= 0.0f) ? 1.0f : -1.0f;
-    float speed_abs = fabsf(ctrl->profile_velocity);
-    float stop_dist = (speed_abs * speed_abs) / (2.0f * TRAJ_MAX_ACCEL_DPS2);
-
-    if ((fabsf(remaining) <= POSITION_ARRIVE_DEADBAND) &&
-        (speed_abs <= ARRIVE_SPEED_THRESH / dt))
-    {
-        ctrl->profile_angle = ctrl->target_angle;
-        ctrl->profile_velocity = 0.0f;
-        ctrl->ideal_angle = ctrl->target_angle;
-        return;
-    }
-
-    if (fabsf(remaining) <= stop_dist)
-    {
-        speed_abs -= TRAJ_MAX_ACCEL_DPS2 * dt;
-    }
-    else
-    {
-        speed_abs += TRAJ_MAX_ACCEL_DPS2 * dt;
-    }
-
-    if (speed_abs < 0.0f)
-    {
-        speed_abs = 0.0f;
-    }
-    if (speed_abs > TRAJ_MAX_VEL_DPS)
-    {
-        speed_abs = TRAJ_MAX_VEL_DPS;
-    }
-
-    ctrl->profile_velocity = direction * speed_abs;
-    ctrl->profile_angle += ctrl->profile_velocity * dt;
-
-    if (((direction > 0.0f) && (ctrl->profile_angle > ctrl->target_angle)) ||
-        ((direction < 0.0f) && (ctrl->profile_angle < ctrl->target_angle)))
-    {
-        ctrl->profile_angle = ctrl->target_angle;
-        ctrl->profile_velocity = 0.0f;
-    }
-
-    ctrl->ideal_angle = ctrl->profile_angle;
 }
 
 void motor_ctrl_init(motor_ctrl_t *ctrl)
@@ -106,6 +52,9 @@ void motor_ctrl_init(motor_ctrl_t *ctrl)
     ctrl->status_code = MOTOR_STATUS_IDLE;
     ctrl->target_angle = 0.0f;
     ctrl->ideal_angle = 0.0f;
+    ctrl->p_term = 0.0f;
+    ctrl->d_term = 0.0f;
+    ctrl->unclamped_pwm = 0.0f;
     ctrl->set_speed = 0;
     ctrl->actual_pwm = 0;
     ctrl->stall_counter = 0U;
@@ -113,12 +62,8 @@ void motor_ctrl_init(motor_ctrl_t *ctrl)
     ctrl->timeout_counter = 0U;
     ctrl->min_pwm = DEFAULT_MIN_PWM;
     ctrl->timeout_ms = DEFAULT_TIMEOUT_MS;
-    ctrl->startup_counter = 0U;
-    ctrl->kick_counter = 0U;
-    ctrl->is_startup_phase = false;
     ctrl->last_angle = 0.0f;
-    ctrl->profile_angle = 0.0f;
-    ctrl->profile_velocity = 0.0f;
+    ctrl->is_correction = false;
     ctrl->fault_latched = false;
     ctrl->fault_reason = MOTOR_FAULT_NONE;
     ctrl->start_angle = 0.0f;
@@ -198,33 +143,32 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
     ctrl->timeout_counter = 0U;
     ctrl->fault_latched = false;
     ctrl->fault_reason = MOTOR_FAULT_NONE;
-    ctrl->startup_counter = 0U;
-    ctrl->kick_counter = 0U;
     ctrl->last_angle = current_angle;
-    motor_ctrl_reset_profile(ctrl, current_angle);
+    ctrl->ideal_angle = ctrl->target_angle;
+    ctrl->p_term = 0.0f;
+    ctrl->d_term = 0.0f;
+    ctrl->unclamped_pwm = 0.0f;
+    ctrl->is_correction = false;
 
     if (sub_mode == SUB_MODE_SPEED)
     {
         ctrl->status_code = MOTOR_STATUS_RUNNING;
         ctrl->set_speed = speed_or_time;
-        ctrl->is_startup_phase = false;
         motor_ctrl_set_speed(ctrl, speed_or_time);
     }
     else if (sub_mode == SUB_MODE_POSITION)
     {
-        ctrl->set_speed = speed_limit;
+        /* Position control may use the full hardware duty cycle when load
+         * demands it. CAN value remains meaningful for the other sub-modes. */
+        ctrl->set_speed = (int16_t)PWM_SPEED_LIMIT;
         if (fabsf(ctrl->target_angle - current_angle) <= POSITION_ARRIVE_DEADBAND)
         {
             ctrl->status_code = MOTOR_STATUS_ARRIVED;
-            ctrl->is_startup_phase = false;
             ctrl->ideal_angle = ctrl->target_angle;
-            ctrl->profile_angle = ctrl->target_angle;
-            ctrl->profile_velocity = 0.0f;
         }
         else
         {
             ctrl->status_code = MOTOR_STATUS_RUNNING;
-            ctrl->is_startup_phase = true;
         }
     }
     else if (sub_mode == SUB_MODE_TIMED)
@@ -234,7 +178,6 @@ void motor_ctrl_set_target(motor_ctrl_t *ctrl, uint8_t sub_mode,
         ctrl->expected_time_ms = (uint16_t)speed_or_time;
         ctrl->elapsed_time_ms = 0U;
         ctrl->set_speed = (int16_t)PWM_SPEED_LIMIT;
-        ctrl->is_startup_phase = true;
     }
     else
     {
@@ -250,10 +193,12 @@ void motor_ctrl_emergency_stop(motor_ctrl_t *ctrl)
     ctrl->sub_mode = SUB_MODE_SPEED;
     ctrl->set_speed = 0;
     ctrl->status_code = MOTOR_STATUS_IDLE;
-    ctrl->is_startup_phase = false;
     ctrl->fault_latched = false;
     ctrl->fault_reason = MOTOR_FAULT_NONE;
-    ctrl->profile_velocity = 0.0f;
+    ctrl->is_correction = false;
+    ctrl->p_term = 0.0f;
+    ctrl->d_term = 0.0f;
+    ctrl->unclamped_pwm = 0.0f;
 }
 
 void motor_ctrl_force_fault(motor_ctrl_t *ctrl, uint8_t reason)
@@ -265,7 +210,6 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
 {
     float error;
     float derivative;
-    float angle_change;
     float pos_err;
     bool state_changed = false;
 
@@ -274,7 +218,8 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
         motor_ctrl_set_speed(ctrl, 0);
         return false;
     }
-    if (ctrl->status_code != MOTOR_STATUS_RUNNING)
+    if ((ctrl->status_code != MOTOR_STATUS_ARRIVED) &&
+        (ctrl->status_code != MOTOR_STATUS_RUNNING))
     {
         return false;
     }
@@ -282,30 +227,35 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
     {
         return false;
     }
-
     if (!motor_ctrl_angle_is_valid(now_angle))
     {
         motor_ctrl_enter_fault(ctrl, ctrl->last_angle, MOTOR_FAULT_SENSOR);
         return true;
     }
 
-    motor_ctrl_update_profile(ctrl);
+    if (ctrl->status_code == MOTOR_STATUS_ARRIVED)
+    {
+        float arrived_error = ctrl->target_angle - now_angle;
+
+        if (fabsf(arrived_error) < POSITION_REENGAGE_DEADBAND)
+        {
+            return false;
+        }
+
+        /* The load moved the shaft outside the arrival hysteresis. Re-enter
+         * closed loop using the gentle correction ramp, not normal start PWM. */
+        ctrl->status_code = MOTOR_STATUS_RUNNING;
+        ctrl->previous_error = arrived_error;
+        ctrl->stall_counter = 0U;
+        ctrl->stall_anchor_angle = now_angle;
+        ctrl->timeout_counter = 0U;
+        ctrl->is_correction = true;
+    }
     ctrl->timeout_counter += CONTROL_LOOP_MS;
 
-    error = ctrl->ideal_angle - now_angle;
+    error = ctrl->target_angle - now_angle;
     derivative = error - ctrl->previous_error;
-    angle_change = fabsf(now_angle - ctrl->last_angle);
-
-    if (ctrl->is_startup_phase)
-    {
-        ctrl->startup_counter += CONTROL_LOOP_MS;
-        if ((angle_change > 0.5f) || (ctrl->startup_counter >= STARTUP_PHASE_MS))
-        {
-            ctrl->is_startup_phase = false;
-        }
-    }
-
-    pos_err = ctrl->target_angle - now_angle;
+    pos_err = error;
 
     /* Net-progress stall bookkeeping (replaces a per-cycle speed gate). While
      * clearly off-target and past the startup ramp, the shaft must make at least
@@ -315,9 +265,12 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
      * trips; only a shaft truly frozen against a jam runs the count out and latches
      * MOTOR_FAULT_STALL below. The old gate (angle_change < STALL_SPEED_THRESH)
      * mis-fired on legitimately slow moves, reporting a false stall in-range. */
-    if (!ctrl->is_startup_phase && (fabsf(pos_err) > POSITION_TOLERANCE))
+    if (fabsf(pos_err) > POSITION_TOLERANCE)
     {
-        if (fabsf(now_angle - ctrl->stall_anchor_angle) >= STALL_PROGRESS_DEG)
+        float target_direction = (ctrl->target_angle >= ctrl->stall_anchor_angle) ? 1.0f : -1.0f;
+        float directed_progress = (now_angle - ctrl->stall_anchor_angle) * target_direction;
+
+        if (directed_progress >= STALL_PROGRESS_DEG)
         {
             ctrl->stall_anchor_angle = now_angle;
             ctrl->stall_counter = 0U;
@@ -333,15 +286,15 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
         ctrl->stall_anchor_angle = now_angle;
     }
 
-    if ((fabsf(pos_err) <= POSITION_ARRIVE_DEADBAND) &&
-        (fabsf(derivative) < ARRIVE_SPEED_THRESH) &&
-        (fabsf(ctrl->profile_velocity) < ARRIVE_SPEED_THRESH * 100.0f))
+    if (fabsf(pos_err) <= POSITION_ARRIVE_DEADBAND)
     {
         motor_ctrl_set_speed(ctrl, 0);
         ctrl->status_code = MOTOR_STATUS_ARRIVED;
         ctrl->stall_counter = 0U;
-        ctrl->is_startup_phase = false;
-        ctrl->profile_velocity = 0.0f;
+        ctrl->p_term = 0.0f;
+        ctrl->d_term = 0.0f;
+        ctrl->unclamped_pwm = 0.0f;
+        ctrl->is_correction = false;
         state_changed = true;
     }
     else if (ctrl->stall_counter > STALL_DETECT_CYCLES)
@@ -358,76 +311,44 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
     else
     {
         float output;
+        int desired_pwm;
+        int current_pwm = ctrl->actual_pwm;
 
-        output = (ctrl->kp * error) + (ctrl->kd * derivative) +
-                 (TRAJ_VEL_FF_GAIN * ctrl->profile_velocity);
-
-        if (ctrl->is_startup_phase)
+        /* If the shaft crossed the target between samples, remove the old
+         * direction immediately. The next cycle starts a gentle reverse
+         * correction instead of slewing through zero while still pushing the
+         * overshoot farther. */
+        if ((ctrl->previous_error * error) < 0.0f)
         {
-            int startup_pwm;
-            int pd_mag = (int)fabsf(output);
-            int kick_pwm;
-
-            /* Kick phase: short high PWM burst to break static friction.
-             * The kick direction follows the PD output sign so the initial
-             * pulse pushes toward the target. */
-            ctrl->kick_counter += CONTROL_LOOP_MS;
-            kick_pwm = (output < 0.0f) ? -STARTUP_KICK_PWM : STARTUP_KICK_PWM;
-
-            if (ctrl->kick_counter <= STARTUP_KICK_MS)
-            {
-                output = (float)kick_pwm;
-                motor_ctrl_set_speed(ctrl, (int)output);
-                ctrl->previous_error = error;
-                ctrl->last_angle = now_angle;
-                return state_changed;
-            }
-
-            /* After kick: ramp PWM from STARTUP_INITIAL_PWM */
-            startup_pwm = STARTUP_INITIAL_PWM +
-                          (int)((ctrl->startup_counter - STARTUP_KICK_MS) /
-                                CONTROL_LOOP_MS) * STARTUP_PWM_STEP;
-
-            if (pd_mag > ctrl->set_speed)
-            {
-                pd_mag = ctrl->set_speed;
-            }
-            if (startup_pwm > ctrl->set_speed)
-            {
-                startup_pwm = ctrl->set_speed;
-            }
-
-            if (startup_pwm < pd_mag)
-            {
-                startup_pwm = pd_mag;
-            }
-
-            if (output < 0.0f)
-            {
-                startup_pwm = -startup_pwm;
-            }
-            output = (float)startup_pwm;
+            motor_ctrl_set_speed(ctrl, 0);
+            ctrl->previous_error = error;
+            ctrl->last_angle = now_angle;
+            ctrl->is_correction = true;
+            return state_changed;
         }
-        else
-        {
-            if ((output > 0.0f) && (output < (float)ctrl->min_pwm))
-            {
-                output = (float)ctrl->min_pwm;
-            }
-            else if ((output < 0.0f) && (output > -(float)ctrl->min_pwm))
-            {
-                output = -(float)ctrl->min_pwm;
-            }
 
-            if ((fabsf(pos_err) > POSITION_ARRIVE_DEADBAND) &&
-                (fabsf(pos_err) <= POSITION_TOLERANCE))
+        ctrl->p_term = ctrl->kp * error;
+        ctrl->d_term = ctrl->kd * derivative;
+        ctrl->unclamped_pwm = ctrl->p_term + ctrl->d_term;
+        output = ctrl->unclamped_pwm;
+
+        /* The motor carries load throughout the move. Keep enough duty to
+         * hold that load until arrival, while allowing PD demand to rise all
+         * the way to 100% instead of using a fixed kick pulse. */
+        if (ctrl->is_correction)
+        {
+            if ((output * pos_err) <= 0.0f ||
+                fabsf(output) < (float)POSITION_CORRECTION_START_PWM)
             {
-                float creep = (pos_err > 0.0f) ? (float)ctrl->min_pwm : -(float)ctrl->min_pwm;
-                if ((fabsf(output) < fabsf(creep)) || ((output * pos_err) < 0.0f))
-                {
-                    output = creep;
-                }
+                output = (pos_err > 0.0f)
+                             ? (float)POSITION_CORRECTION_START_PWM
+                             : -(float)POSITION_CORRECTION_START_PWM;
             }
+        }
+        else if ((output * pos_err) <= 0.0f ||
+                 fabsf(output) < (float)ctrl->min_pwm)
+        {
+            output = (pos_err > 0.0f) ? (float)ctrl->min_pwm : -(float)ctrl->min_pwm;
         }
 
         if (output > (float)ctrl->set_speed)
@@ -439,7 +360,31 @@ bool motor_ctrl_update(motor_ctrl_t *ctrl, float now_angle)
             output = -(float)ctrl->set_speed;
         }
 
-        motor_ctrl_set_speed(ctrl, (int)output);
+        desired_pwm = (int)output;
+
+        /* Start at the load-bearing duty, then ramp upward according to PD
+         * demand. This removes the kick without jumping straight to 100%. */
+        if (current_pwm == 0)
+        {
+            int start_pwm = ctrl->is_correction
+                                ? POSITION_CORRECTION_START_PWM
+                                : ctrl->min_pwm;
+            current_pwm = (desired_pwm > 0) ? start_pwm : -start_pwm;
+        }
+        else if (desired_pwm > current_pwm + POSITION_PWM_RAMP_STEP)
+        {
+            current_pwm += POSITION_PWM_RAMP_STEP;
+        }
+        else if (desired_pwm < current_pwm - POSITION_PWM_RAMP_STEP)
+        {
+            current_pwm -= POSITION_PWM_RAMP_STEP;
+        }
+        else
+        {
+            current_pwm = desired_pwm;
+        }
+
+        motor_ctrl_set_speed(ctrl, current_pwm);
     }
 
     ctrl->previous_error = error;

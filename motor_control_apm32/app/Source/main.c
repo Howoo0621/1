@@ -170,6 +170,18 @@ static void DebugUartSendRuntimeStatus(float angle)
     DebugUartSendFloatX100(s_motor.target_angle);
     DebugUartSendString(" pwm=");
     DebugUartSendInt(s_motor.actual_pwm);
+    DebugUartSendString(" set_pwm=");
+    DebugUartSendInt(s_motor.set_speed);
+    DebugUartSendString(" err=");
+    DebugUartSendFloatX100(s_motor.target_angle - angle);
+    DebugUartSendString(" demand=");
+    DebugUartSendFloatX100(s_motor.unclamped_pwm);
+    DebugUartSendString(" stall_n=");
+    DebugUartSendUint(s_motor.stall_counter);
+    DebugUartSendString(" fault_reason=");
+    DebugUartSendUint(s_motor.fault_reason);
+    DebugUartSendString(" current_mA=");
+    DebugUartSendUint(AdcServiceReadMotorCurrentMilliAmp());
     DebugUartSendString(" raw=");
     DebugUartSendFloatX100(Mt6701GetLastRawDeg());
     DebugUartSendString(" map=");
@@ -872,7 +884,6 @@ ProcessCanCommand(const CanCommandFrame_t *cmd)
              * instead of instantly re-tripping on the stale jam window.
              * motor_ctrl_set_target below does the same for the controller's
              * own detector (clears fault_latched, stall_counter, anchor). */
-            ControlProtectionOnMotionCommand();
             motor_ctrl_set_target(&s_motor, cmd->sub_mode, cmd->target_angle, cmd->value);
             DebugUartSendString("Motor target set status=");
             DebugUartSendUint(s_motor.status_code);
@@ -1090,24 +1101,9 @@ static void RunControlLoop(void)
 
     CheckAndReportSensorError();
 
-    /* Current-based protection (hardware spec V1.4): overcurrent >=1.0A for
-     * 200ms, and stall >=0.8A with the shaft frozen for 500ms. Reached only
-     * outside calibration (which intentionally drives into the end stops).
-     * The angle is passed in CENTI-degrees (x100): with whole-degree resolution
-     * a slow move — every move's static-friction break-away, which on this motor
-     * also draws near-stall current — failed to cross an integer degree within
-     * 500ms and tripped a FALSE stall. Centi-degrees + net-progress tracking
-     * (see control_protection.c) make "frozen" mean truly not moving.
-     *
-     * Skip during the startup/kick phase (first STARTUP_PHASE_MS + kick time)
-     * to avoid tripping on the intentional high-current burst that breaks
-     * static friction. Calibration is handled separately (no motor_ctrl_update
-     * involved), so is_startup_phase is only true during motor moves. */
-    if ((s_calibState == CALIB_STATE_IDLE) && s_motor.is_startup_phase)
-    {
-        ControlProtectionSetCommandTimestamp(SystemStateGetUptimeMs());
-    }
-    else
+    /* Loaded and locked current overlap on this motor. Keep only the hard
+     * overcurrent backstop here; motor_ctrl_update detects motion stalls from
+     * directional angle progress. */
     {
         uint16_t currentMa = AdcServiceReadMotorCurrentMilliAmp();
         uint16_t angleCenti = (nowAngle > 0.0f) ? (uint16_t)(nowAngle * 100.0f) : 0U;
@@ -1115,12 +1111,9 @@ static void RunControlLoop(void)
         ControlProtectionUpdate(currentMa, angleCenti);
 
         if ((s_motor.status_code == MOTOR_STATUS_RUNNING) &&
-            ((ControlProtectionIsOverCurrent() != 0U) ||
-             (ControlProtectionIsStall() != 0U)))
+            (ControlProtectionIsOverCurrent() != 0U))
         {
-            uint8_t reason = (ControlProtectionIsOverCurrent() != 0U)
-                                 ? MOTOR_FAULT_OVERCURRENT
-                                 : MOTOR_FAULT_STALL;
+            uint8_t reason = MOTOR_FAULT_OVERCURRENT;
 
             motor_ctrl_force_fault(&s_motor, reason);
             ControlProtectionClear();
